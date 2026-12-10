@@ -1,0 +1,9 @@
+[package]
+name = "openvino-genai-sys"
+description = "Runtime-loaded bindings to the OpenVINO GenAI C API (openvino_genai_c) and the core C API subset rustAI needs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libloading = "0.8"
