@@ -16,15 +16,61 @@ pub use worker::{Engine, Event};
 
 pub use crate::device::{Device, ModelKind};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// One chat message, in the shape Hugging Face chat templates expect (OpenAI-like).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
+    /// "system", "user", "assistant" or "tool".
     pub role: String,
     pub content: String,
+    /// Assistant turns that call tools.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
+    /// Tool turns: the call this result answers, and the tool's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl ChatMessage {
     pub fn new(role: &str, content: impl Into<String>) -> Self {
-        Self { role: role.into(), content: content.into() }
+        Self { role: role.into(), content: content.into(), ..Default::default() }
+    }
+
+    /// The result of `call`, as a `tool` message.
+    pub fn tool_result(call: &ToolCall, content: impl Into<String>) -> Self {
+        Self {
+            role: "tool".into(),
+            content: content.into(),
+            tool_call_id: Some(call.id.clone()),
+            name: Some(call.function.name.clone()),
+            ..Default::default()
+        }
+    }
+}
+
+/// A function call made by the model. `arguments` is a JSON object (chat templates iterate it).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "function_type")]
+    pub kind: String,
+    pub function: FunctionCall,
+}
+
+fn function_type() -> String {
+    "function".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FunctionCall {
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+impl ToolCall {
+    pub fn new(id: impl Into<String>, name: impl Into<String>, arguments: serde_json::Value) -> Self {
+        Self { id: id.into(), kind: function_type(), function: FunctionCall { name: name.into(), arguments } }
     }
 }
 
@@ -140,12 +186,14 @@ impl<'a> Pipeline<'a> {
     }
 
     /// Generate an assistant reply for `messages` using the model's own chat template.
-    /// `images` (VLM only) belong to the latest user message.
+    /// `images` (VLM only) belong to the latest user message. `tools` (a JSON array of
+    /// OpenAI-style function definitions) is handed to the template as `tools`.
     /// `on_token` receives decoded text chunks and returns `false` to stop early.
     pub fn generate(
         &mut self,
         messages: &[ChatMessage],
         images: &[Image],
+        tools: Option<&serde_json::Value>,
         params: &GenParams,
         on_token: &mut dyn FnMut(&str) -> bool,
     ) -> Result<GenStats> {
@@ -154,7 +202,7 @@ impl<'a> Pipeline<'a> {
             bail!("this model is text-only and cannot take images");
         }
         let config = self.make_config(params)?;
-        let history = ChatHistory::new(api, messages)?;
+        let history = ChatHistory::new(api, messages, tools)?;
         let tensors = Tensors::new(api, images)?;
 
         struct Ctx<'f> {
@@ -337,21 +385,25 @@ impl Drop for GenConfig<'_> {
 
 struct ChatHistory<'a>(*mut sys::ov_genai_chat_history, &'a Api);
 impl<'a> ChatHistory<'a> {
-    fn new(api: &'a Api, messages: &[ChatMessage]) -> Result<Self> {
-        let json = cstring(&serde_json::to_string(messages)?)?;
+    fn new(api: &'a Api, messages: &[ChatMessage], tools: Option<&serde_json::Value>) -> Result<Self> {
         unsafe {
-            let mut container = ptr::null_mut();
-            let st = (api.ov_genai_json_container_create_from_json_string)(&mut container, json.as_ptr());
-            if st != 0 || container.is_null() {
-                bail!("building chat history JSON failed (status {st})");
-            }
+            let container = json_container(api, &serde_json::to_string(messages)?)?;
             let mut hist = ptr::null_mut();
             let st = (api.ov_genai_chat_history_create_from_json_container)(&mut hist, container);
             (api.ov_genai_json_container_free)(container);
             if st != 0 || hist.is_null() {
                 bail!("building chat history failed (status {st})");
             }
-            Ok(Self(hist, api))
+            let history = Self(hist, api);
+            if let Some(tools) = tools.filter(|t| t.as_array().is_some_and(|a| !a.is_empty())) {
+                let container = json_container(api, &tools.to_string())?;
+                let st = (api.ov_genai_chat_history_set_tools)(hist, container);
+                (api.ov_genai_json_container_free)(container);
+                if st != 0 {
+                    bail!("passing tool definitions to the chat template failed (status {st})");
+                }
+            }
+            Ok(history)
         }
     }
 }
@@ -359,6 +411,17 @@ impl Drop for ChatHistory<'_> {
     fn drop(&mut self) {
         unsafe { (self.1.ov_genai_chat_history_free)(self.0) }
     }
+}
+
+/// A new JSON container parsed from `json`; the caller frees it.
+unsafe fn json_container(api: &Api, json: &str) -> Result<*mut sys::ov_genai_json_container> {
+    let json = cstring(json)?;
+    let mut container = ptr::null_mut();
+    let st = unsafe { (api.ov_genai_json_container_create_from_json_string)(&mut container, json.as_ptr()) };
+    if st != 0 || container.is_null() {
+        bail!("building chat history JSON failed (status {st})");
+    }
+    Ok(container)
 }
 
 fn check(api: &Api, st: sys::ov_status_e, what: &str) -> Result<()> {

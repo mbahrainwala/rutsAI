@@ -1,8 +1,9 @@
 //! REST + SSE API used by the bundled web UI.
 
 use std::convert::Infallible;
+use std::net::SocketAddr;
 
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -104,12 +105,16 @@ struct SendBody {
     content: Option<String>,
     #[serde(default)]
     regenerate: bool,
+    /// Let the model call built-in tools (default true).
+    #[serde(default)]
+    tools: Option<bool>,
 }
 
 /// Streams `{"type": "status"|"token"|"done"|"error", ...}` events. The reply is persisted by a
 /// background task, so it is saved (partially, if the tab closes mid-answer) regardless of the client.
 async fn send(
     State(app): State<App>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
     Json(b): Json<SendBody>,
 ) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
@@ -120,7 +125,8 @@ async fn send(
         _ => return Err(ApiError::bad_request("content is required")),
     };
     let (request, dropped) =
-        app.conversation_turn(&conv, user_text.as_deref()).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+        app.conversation_turn(&conv, user_text.as_deref(), b.tools.unwrap_or(true).then(|| super::scope_for(&app, peer)))
+            .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
 
     let (tx, rx) = mpsc::channel::<SseEvent>(64);
     tokio::spawn(async move {
@@ -144,6 +150,11 @@ async fn send(
                     stats = Some(s);
                     v
                 }
+                Event::ToolCall(c) => json!({"type": "tool_call", "id": c.id, "name": c.function.name, "arguments": c.function.arguments}),
+                Event::ToolResult { id, name, ok, output } => {
+                    json!({"type": "tool_result", "id": id, "name": name, "ok": ok, "output": crate::tools::truncate(&output, 2000)})
+                }
+                Event::ClientToolCalls(_) => continue,
                 Event::Error(e) => json!({"type": "error", "text": e}),
             };
             if !client_gone && tx.send(ev(out)).await.is_err() {

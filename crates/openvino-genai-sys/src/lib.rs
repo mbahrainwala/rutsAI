@@ -176,6 +176,8 @@ api! {
     genai::ov_genai_json_container_free: unsafe extern "C" fn(*mut ov_genai_json_container);
     genai::ov_genai_chat_history_create_from_json_container: unsafe extern "C" fn(*mut *mut ov_genai_chat_history, *const ov_genai_json_container) -> ov_genai_aux_status_e;
     genai::ov_genai_chat_history_free: unsafe extern "C" fn(*mut ov_genai_chat_history);
+    // Tool (function) definitions, rendered by the model's chat template as `tools`.
+    genai::ov_genai_chat_history_set_tools: unsafe extern "C" fn(*mut ov_genai_chat_history, *const ov_genai_json_container) -> ov_genai_aux_status_e;
 }
 
 /// Directories inside an extracted OpenVINO GenAI archive that hold DLLs.

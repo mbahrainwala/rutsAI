@@ -1,0 +1,904 @@
+[
+ {
+  "name": "VLOOKUP",
+  "category": "Lookup",
+  "syntax": "VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])",
+  "description": "Search first column of a range and return a value from another column in the same row.",
+  "returns": "Value",
+  "examples": [
+   "=VLOOKUP(\"Apple\",A1:C10,3,FALSE)",
+   "=VLOOKUP(B2,Products!A:D,2,0)"
+  ],
+  "tips": "Use FALSE/0 for exact match. Limited to left-to-right lookup. Consider INDEX/MATCH or XLOOKUP instead."
+ },
+ {
+  "name": "HLOOKUP",
+  "category": "Lookup",
+  "syntax": "HLOOKUP(lookup_value, table_array, row_index_num, [range_lookup])",
+  "description": "Search first row of a range and return a value from another row.",
+  "returns": "Value",
+  "examples": [
+   "=HLOOKUP(\"Q1\",A1:D5,3,FALSE)"
+  ],
+  "tips": "Horizontal version of VLOOKUP."
+ },
+ {
+  "name": "XLOOKUP",
+  "category": "Lookup",
+  "syntax": "XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])",
+  "description": "Modern replacement for VLOOKUP/HLOOKUP. Searches any direction, supports wildcards and binary search.",
+  "returns": "Value/Array",
+  "examples": [
+   "=XLOOKUP(D2,A:A,B:B,\"Not Found\")",
+   "=XLOOKUP(\"*phone*\",A:A,B:B,,2)"
+  ],
+  "tips": "Excel 365/2021+. Replaces VLOOKUP, HLOOKUP, and INDEX/MATCH in most cases."
+ },
+ {
+  "name": "INDEX",
+  "category": "Lookup",
+  "syntax": "INDEX(array, row_num, [col_num])",
+  "description": "Return the value at a given row and column in a range.",
+  "returns": "Value",
+  "examples": [
+   "=INDEX(A1:C10,3,2)",
+   "=INDEX(B:B,MATCH(D2,A:A,0))"
+  ],
+  "tips": "Most powerful when combined with MATCH."
+ },
+ {
+  "name": "MATCH",
+  "category": "Lookup",
+  "syntax": "MATCH(lookup_value, lookup_array, [match_type])",
+  "description": "Return the relative position of a value in a range.",
+  "returns": "Number",
+  "examples": [
+   "=MATCH(\"Apple\",A:A,0)",
+   "=MATCH(MAX(B:B),B:B,0)"
+  ],
+  "tips": "Use 0 for exact match, 1 for less-than, -1 for greater-than."
+ },
+ {
+  "name": "OFFSET",
+  "category": "Lookup",
+  "syntax": "OFFSET(reference, rows, cols, [height], [width])",
+  "description": "Return a reference offset from a starting cell.",
+  "returns": "Reference",
+  "examples": [
+   "=OFFSET(A1,2,3)",
+   "=SUM(OFFSET(A1,0,0,5,1))"
+  ],
+  "tips": "Dynamic reference. Volatile function — recalculates every time."
+ },
+ {
+  "name": "INDIRECT",
+  "category": "Lookup",
+  "syntax": "INDIRECT(ref_text, [a1])",
+  "description": "Return the value of a cell reference specified by text string.",
+  "returns": "Value",
+  "examples": [
+   "=INDIRECT(\"A\"&B1)",
+   "=SUM(INDIRECT(\"Sheet2!A1:A10\"))"
+  ],
+  "tips": "Useful for dynamic sheet/range references. Volatile."
+ },
+ {
+  "name": "CHOOSE",
+  "category": "Lookup",
+  "syntax": "CHOOSE(index_num, value1, value2, ...)",
+  "description": "Return a value from a list based on an index number.",
+  "returns": "Value",
+  "examples": [
+   "=CHOOSE(2,\"Red\",\"Blue\",\"Green\")",
+   "=CHOOSE(MONTH(A1),\"Jan\",\"Feb\",...)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SUMIF",
+  "category": "Math",
+  "syntax": "SUMIF(range, criteria, [sum_range])",
+  "description": "Sum cells that meet a single condition.",
+  "returns": "Number",
+  "examples": [
+   "=SUMIF(A:A,\"Apple\",B:B)",
+   "=SUMIF(C:C,\">100\")",
+   "=SUMIF(A:A,\"*fruit*\",B:B)"
+  ],
+  "tips": "Use SUMIFS for multiple conditions."
+ },
+ {
+  "name": "SUMIFS",
+  "category": "Math",
+  "syntax": "SUMIFS(sum_range, criteria_range1, criteria1, [criteria_range2, criteria2], ...)",
+  "description": "Sum cells that meet multiple conditions.",
+  "returns": "Number",
+  "examples": [
+   "=SUMIFS(D:D,A:A,\"Apple\",B:B,\">10\")",
+   "=SUMIFS(E:E,C:C,\">=\"&DATE(2024,1,1),C:C,\"<\"&DATE(2025,1,1))"
+  ],
+  "tips": "Note: sum_range is the FIRST argument (unlike SUMIF where it's last)."
+ },
+ {
+  "name": "COUNTIF",
+  "category": "Math",
+  "syntax": "COUNTIF(range, criteria)",
+  "description": "Count cells that meet a condition.",
+  "returns": "Number",
+  "examples": [
+   "=COUNTIF(A:A,\"Apple\")",
+   "=COUNTIF(B:B,\">0\")",
+   "=COUNTIF(A:A,\"*\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "COUNTIFS",
+  "category": "Math",
+  "syntax": "COUNTIFS(criteria_range1, criteria1, [criteria_range2, criteria2], ...)",
+  "description": "Count cells that meet multiple conditions.",
+  "returns": "Number",
+  "examples": [
+   "=COUNTIFS(A:A,\"Apple\",B:B,\">10\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "AVERAGEIF",
+  "category": "Math",
+  "syntax": "AVERAGEIF(range, criteria, [average_range])",
+  "description": "Average cells that meet a condition.",
+  "returns": "Number",
+  "examples": [
+   "=AVERAGEIF(A:A,\"Apple\",B:B)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "AVERAGEIFS",
+  "category": "Math",
+  "syntax": "AVERAGEIFS(average_range, criteria_range1, criteria1, ...)",
+  "description": "Average cells that meet multiple conditions.",
+  "returns": "Number",
+  "examples": [
+   "=AVERAGEIFS(D:D,A:A,\"Apple\",B:B,\">5\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SUMPRODUCT",
+  "category": "Math",
+  "syntax": "SUMPRODUCT(array1, [array2], ...)",
+  "description": "Multiply corresponding elements and return the sum. Extremely versatile for complex criteria.",
+  "returns": "Number",
+  "examples": [
+   "=SUMPRODUCT(A1:A10,B1:B10)",
+   "=SUMPRODUCT((A1:A10=\"Apple\")*(B1:B10>5)*C1:C10)"
+  ],
+  "tips": "Can replace SUMIFS for complex conditions. Array-aware without Ctrl+Shift+Enter."
+ },
+ {
+  "name": "ROUND",
+  "category": "Math",
+  "syntax": "ROUND(number, num_digits)",
+  "description": "Round to specified decimal places.",
+  "returns": "Number",
+  "examples": [
+   "=ROUND(3.14159,2)",
+   "=ROUND(A1,-2)"
+  ],
+  "tips": "Use negative num_digits to round to tens, hundreds, etc."
+ },
+ {
+  "name": "ROUNDUP",
+  "category": "Math",
+  "syntax": "ROUNDUP(number, num_digits)",
+  "description": "Always round up (away from zero).",
+  "returns": "Number",
+  "examples": [
+   "=ROUNDUP(3.141,2)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "ROUNDDOWN",
+  "category": "Math",
+  "syntax": "ROUNDDOWN(number, num_digits)",
+  "description": "Always round down (toward zero).",
+  "returns": "Number",
+  "examples": [
+   "=ROUNDDOWN(3.149,2)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "MOD",
+  "category": "Math",
+  "syntax": "MOD(number, divisor)",
+  "description": "Return remainder after division.",
+  "returns": "Number",
+  "examples": [
+   "=MOD(10,3)",
+   "=MOD(ROW(),2)"
+  ],
+  "tips": "MOD(ROW(),2)=0 for even rows — useful in conditional formatting."
+ },
+ {
+  "name": "ABS",
+  "category": "Math",
+  "syntax": "ABS(number)",
+  "description": "Return absolute value.",
+  "returns": "Number",
+  "examples": [
+   "=ABS(-5)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "INT",
+  "category": "Math",
+  "syntax": "INT(number)",
+  "description": "Round down to the nearest integer.",
+  "returns": "Number",
+  "examples": [
+   "=INT(3.9)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "CEILING",
+  "category": "Math",
+  "syntax": "CEILING(number, significance)",
+  "description": "Round up to nearest multiple.",
+  "returns": "Number",
+  "examples": [
+   "=CEILING(23,5)"
+  ],
+  "tips": "CEILING(23,5) = 25"
+ },
+ {
+  "name": "FLOOR",
+  "category": "Math",
+  "syntax": "FLOOR(number, significance)",
+  "description": "Round down to nearest multiple.",
+  "returns": "Number",
+  "examples": [
+   "=FLOOR(23,5)"
+  ],
+  "tips": "FLOOR(23,5) = 20"
+ },
+ {
+  "name": "RAND",
+  "category": "Math",
+  "syntax": "RAND()",
+  "description": "Random number between 0 and 1. Volatile.",
+  "returns": "Number",
+  "examples": [
+   "=RAND()",
+   "=INT(RAND()*100)+1"
+  ],
+  "tips": null
+ },
+ {
+  "name": "RANDBETWEEN",
+  "category": "Math",
+  "syntax": "RANDBETWEEN(bottom, top)",
+  "description": "Random integer between two values.",
+  "returns": "Number",
+  "examples": [
+   "=RANDBETWEEN(1,100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "CONCATENATE",
+  "category": "Text",
+  "syntax": "CONCATENATE(text1, text2, ...) or text1 & text2",
+  "description": "Join text strings. Modern: CONCAT() or TEXTJOIN().",
+  "returns": "Text",
+  "examples": [
+   "=A1&\" \"&B1",
+   "=CONCAT(A1:A10)",
+   "=TEXTJOIN(\", \",TRUE,A1:A10)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "TEXTJOIN",
+  "category": "Text",
+  "syntax": "TEXTJOIN(delimiter, ignore_empty, text1, ...)",
+  "description": "Join text with a delimiter. Excel 2019+.",
+  "returns": "Text",
+  "examples": [
+   "=TEXTJOIN(\", \",TRUE,A1:A10)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "LEFT",
+  "category": "Text",
+  "syntax": "LEFT(text, num_chars)",
+  "description": "Extract characters from the left.",
+  "returns": "Text",
+  "examples": [
+   "=LEFT(A1,3)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "RIGHT",
+  "category": "Text",
+  "syntax": "RIGHT(text, num_chars)",
+  "description": "Extract characters from the right.",
+  "returns": "Text",
+  "examples": [
+   "=RIGHT(A1,4)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "MID",
+  "category": "Text",
+  "syntax": "MID(text, start_num, num_chars)",
+  "description": "Extract characters from the middle.",
+  "returns": "Text",
+  "examples": [
+   "=MID(A1,3,5)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "LEN",
+  "category": "Text",
+  "syntax": "LEN(text)",
+  "description": "Return the length of a text string.",
+  "returns": "Number",
+  "examples": [
+   "=LEN(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "TRIM",
+  "category": "Text",
+  "syntax": "TRIM(text)",
+  "description": "Remove extra spaces (leading, trailing, and double spaces).",
+  "returns": "Text",
+  "examples": [
+   "=TRIM(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "CLEAN",
+  "category": "Text",
+  "syntax": "CLEAN(text)",
+  "description": "Remove non-printable characters.",
+  "returns": "Text",
+  "examples": [
+   "=CLEAN(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SUBSTITUTE",
+  "category": "Text",
+  "syntax": "SUBSTITUTE(text, old_text, new_text, [instance_num])",
+  "description": "Replace occurrences of text.",
+  "returns": "Text",
+  "examples": [
+   "=SUBSTITUTE(A1,\" \",\"_\")",
+   "=SUBSTITUTE(A1,\"-\",\"\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "REPLACE",
+  "category": "Text",
+  "syntax": "REPLACE(old_text, start_num, num_chars, new_text)",
+  "description": "Replace characters by position.",
+  "returns": "Text",
+  "examples": [
+   "=REPLACE(A1,1,3,\"XYZ\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "FIND",
+  "category": "Text",
+  "syntax": "FIND(find_text, within_text, [start_num])",
+  "description": "Find position of text (case-sensitive).",
+  "returns": "Number",
+  "examples": [
+   "=FIND(\"@\",A1)"
+  ],
+  "tips": "Case-sensitive. Use SEARCH for case-insensitive."
+ },
+ {
+  "name": "SEARCH",
+  "category": "Text",
+  "syntax": "SEARCH(find_text, within_text, [start_num])",
+  "description": "Find position of text (case-insensitive, supports wildcards).",
+  "returns": "Number",
+  "examples": [
+   "=SEARCH(\"apple\",A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "TEXT",
+  "category": "Text",
+  "syntax": "TEXT(value, format_text)",
+  "description": "Format a number/date as text.",
+  "returns": "Text",
+  "examples": [
+   "=TEXT(TODAY(),\"YYYY-MM-DD\")",
+   "=TEXT(0.15,\"0.0%\")",
+   "=TEXT(1234.5,\"$#,##0.00\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "VALUE",
+  "category": "Text",
+  "syntax": "VALUE(text)",
+  "description": "Convert text that looks like a number to a number.",
+  "returns": "Number",
+  "examples": [
+   "=VALUE(\"123\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "UPPER",
+  "category": "Text",
+  "syntax": "UPPER(text)",
+  "description": "Convert to uppercase.",
+  "returns": "Text",
+  "examples": [
+   "=UPPER(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "LOWER",
+  "category": "Text",
+  "syntax": "LOWER(text)",
+  "description": "Convert to lowercase.",
+  "returns": "Text",
+  "examples": [
+   "=LOWER(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "PROPER",
+  "category": "Text",
+  "syntax": "PROPER(text)",
+  "description": "Capitalize first letter of each word.",
+  "returns": "Text",
+  "examples": [
+   "=PROPER(\"john smith\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "TODAY",
+  "category": "Date",
+  "syntax": "TODAY()",
+  "description": "Current date (no time). Volatile.",
+  "returns": "Date",
+  "examples": [
+   "=TODAY()"
+  ],
+  "tips": null
+ },
+ {
+  "name": "NOW",
+  "category": "Date",
+  "syntax": "NOW()",
+  "description": "Current date and time. Volatile.",
+  "returns": "DateTime",
+  "examples": [
+   "=NOW()"
+  ],
+  "tips": null
+ },
+ {
+  "name": "DATE",
+  "category": "Date",
+  "syntax": "DATE(year, month, day)",
+  "description": "Create a date from components.",
+  "returns": "Date",
+  "examples": [
+   "=DATE(2024,3,15)",
+   "=DATE(YEAR(A1),MONTH(A1)+1,1)-1"
+  ],
+  "tips": null
+ },
+ {
+  "name": "YEAR",
+  "category": "Date",
+  "syntax": "YEAR(serial_number)",
+  "description": "Extract year.",
+  "returns": "Number",
+  "examples": [
+   "=YEAR(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "MONTH",
+  "category": "Date",
+  "syntax": "MONTH(serial_number)",
+  "description": "Extract month.",
+  "returns": "Number",
+  "examples": [
+   "=MONTH(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "DAY",
+  "category": "Date",
+  "syntax": "DAY(serial_number)",
+  "description": "Extract day.",
+  "returns": "Number",
+  "examples": [
+   "=DAY(A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "EDATE",
+  "category": "Date",
+  "syntax": "EDATE(start_date, months)",
+  "description": "Add months to a date.",
+  "returns": "Date",
+  "examples": [
+   "=EDATE(A1,3)",
+   "=EDATE(TODAY(),-6)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "EOMONTH",
+  "category": "Date",
+  "syntax": "EOMONTH(start_date, months)",
+  "description": "Last day of a month, offset by months.",
+  "returns": "Date",
+  "examples": [
+   "=EOMONTH(A1,0)",
+   "=EOMONTH(TODAY(),1)"
+  ],
+  "tips": "EOMONTH(A1,0) gives last day of same month."
+ },
+ {
+  "name": "DATEDIF",
+  "category": "Date",
+  "syntax": "DATEDIF(start_date, end_date, unit)",
+  "description": "Difference between dates. Unit: \"Y\",\"M\",\"D\",\"YM\",\"MD\",\"YD\".",
+  "returns": "Number",
+  "examples": [
+   "=DATEDIF(A1,B1,\"Y\")",
+   "=DATEDIF(A1,TODAY(),\"M\")"
+  ],
+  "tips": "Undocumented but works. \"YM\" = months ignoring years, \"MD\" = days ignoring months."
+ },
+ {
+  "name": "NETWORKDAYS",
+  "category": "Date",
+  "syntax": "NETWORKDAYS(start_date, end_date, [holidays])",
+  "description": "Number of working days between two dates.",
+  "returns": "Number",
+  "examples": [
+   "=NETWORKDAYS(A1,B1)",
+   "=NETWORKDAYS(A1,B1,Holidays!A:A)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "WORKDAY",
+  "category": "Date",
+  "syntax": "WORKDAY(start_date, days, [holidays])",
+  "description": "Date that is N working days from start.",
+  "returns": "Date",
+  "examples": [
+   "=WORKDAY(TODAY(),10)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "WEEKDAY",
+  "category": "Date",
+  "syntax": "WEEKDAY(serial_number, [return_type])",
+  "description": "Day of week as number.",
+  "returns": "Number",
+  "examples": [
+   "=WEEKDAY(A1,2)"
+  ],
+  "tips": "return_type 2: Mon=1..Sun=7"
+ },
+ {
+  "name": "IF",
+  "category": "Logical",
+  "syntax": "IF(logical_test, value_if_true, [value_if_false])",
+  "description": "Return different values based on a condition.",
+  "returns": "Value",
+  "examples": [
+   "=IF(A1>10,\"High\",\"Low\")",
+   "=IF(A1=\"\",\"Empty\",A1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "IFS",
+  "category": "Logical",
+  "syntax": "IFS(logical_test1, value1, [logical_test2, value2], ...)",
+  "description": "Multiple conditions without nesting. Excel 2019+.",
+  "returns": "Value",
+  "examples": [
+   "=IFS(A1>=90,\"A\",A1>=80,\"B\",A1>=70,\"C\",TRUE,\"F\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "IFERROR",
+  "category": "Logical",
+  "syntax": "IFERROR(value, value_if_error)",
+  "description": "Return alternate value if formula produces an error.",
+  "returns": "Value",
+  "examples": [
+   "=IFERROR(A1/B1,0)",
+   "=IFERROR(VLOOKUP(A1,B:C,2,0),\"Not Found\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "IFNA",
+  "category": "Logical",
+  "syntax": "IFNA(value, value_if_na)",
+  "description": "Return alternate value if #N/A error.",
+  "returns": "Value",
+  "examples": [
+   "=IFNA(XLOOKUP(A1,B:B,C:C),\"Missing\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "AND",
+  "category": "Logical",
+  "syntax": "AND(logical1, logical2, ...)",
+  "description": "TRUE if all conditions are TRUE.",
+  "returns": "Boolean",
+  "examples": [
+   "=AND(A1>0,A1<100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "OR",
+  "category": "Logical",
+  "syntax": "OR(logical1, logical2, ...)",
+  "description": "TRUE if any condition is TRUE.",
+  "returns": "Boolean",
+  "examples": [
+   "=OR(A1=\"Yes\",A1=\"Y\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "NOT",
+  "category": "Logical",
+  "syntax": "NOT(logical)",
+  "description": "Reverse a boolean.",
+  "returns": "Boolean",
+  "examples": [
+   "=NOT(A1>10)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SWITCH",
+  "category": "Logical",
+  "syntax": "SWITCH(expression, value1, result1, [value2, result2], ..., [default])",
+  "description": "Match an expression against a list of values. Excel 2019+.",
+  "returns": "Value",
+  "examples": [
+   "=SWITCH(A1,1,\"Jan\",2,\"Feb\",3,\"Mar\",\"Other\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "AVERAGE",
+  "category": "Statistical",
+  "syntax": "AVERAGE(number1, number2, ...)",
+  "description": "Arithmetic mean.",
+  "returns": "Number",
+  "examples": [
+   "=AVERAGE(A1:A100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "MEDIAN",
+  "category": "Statistical",
+  "syntax": "MEDIAN(number1, number2, ...)",
+  "description": "Middle value.",
+  "returns": "Number",
+  "examples": [
+   "=MEDIAN(A1:A100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "MODE",
+  "category": "Statistical",
+  "syntax": "MODE(number1, number2, ...)",
+  "description": "Most frequent value.",
+  "returns": "Number",
+  "examples": [
+   "=MODE(A1:A100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "STDEV",
+  "category": "Statistical",
+  "syntax": "STDEV(number1, number2, ...)",
+  "description": "Sample standard deviation.",
+  "returns": "Number",
+  "examples": [
+   "=STDEV(A1:A100)"
+  ],
+  "tips": "STDEV.S = sample, STDEV.P = population"
+ },
+ {
+  "name": "VAR",
+  "category": "Statistical",
+  "syntax": "VAR(number1, number2, ...)",
+  "description": "Sample variance.",
+  "returns": "Number",
+  "examples": [
+   "=VAR(A1:A100)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "PERCENTILE",
+  "category": "Statistical",
+  "syntax": "PERCENTILE(array, k)",
+  "description": "Return the k-th percentile.",
+  "returns": "Number",
+  "examples": [
+   "=PERCENTILE(A1:A100,0.9)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "RANK",
+  "category": "Statistical",
+  "syntax": "RANK(number, ref, [order])",
+  "description": "Rank of a number in a list.",
+  "returns": "Number",
+  "examples": [
+   "=RANK(B2,B:B,0)"
+  ],
+  "tips": "0 or omit = descending, 1 = ascending"
+ },
+ {
+  "name": "LARGE",
+  "category": "Statistical",
+  "syntax": "LARGE(array, k)",
+  "description": "Return the k-th largest value.",
+  "returns": "Number",
+  "examples": [
+   "=LARGE(A1:A100,1)",
+   "=LARGE(A:A,3)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SMALL",
+  "category": "Statistical",
+  "syntax": "SMALL(array, k)",
+  "description": "Return the k-th smallest value.",
+  "returns": "Number",
+  "examples": [
+   "=SMALL(A1:A100,1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "CORREL",
+  "category": "Statistical",
+  "syntax": "CORREL(array1, array2)",
+  "description": "Correlation coefficient between two datasets.",
+  "returns": "Number",
+  "examples": [
+   "=CORREL(A1:A100,B1:B100)"
+  ],
+  "tips": "Returns -1 to 1. Use for linear relationship strength."
+ },
+ {
+  "name": "FORECAST",
+  "category": "Statistical",
+  "syntax": "FORECAST(x, known_y's, known_x's)",
+  "description": "Predict a value using linear regression.",
+  "returns": "Number",
+  "examples": [
+   "=FORECAST(13,B1:B12,A1:A12)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "FILTER",
+  "category": "Dynamic",
+  "syntax": "FILTER(array, include, [if_empty])",
+  "description": "Filter a range based on criteria. Returns dynamic array. Excel 365+.",
+  "returns": "Array",
+  "examples": [
+   "=FILTER(A1:C100,B1:B100>50)",
+   "=FILTER(A:C,A:A=\"Apple\",\"None found\")"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SORT",
+  "category": "Dynamic",
+  "syntax": "SORT(array, [sort_index], [sort_order], [by_col])",
+  "description": "Sort a range. Returns dynamic array. Excel 365+.",
+  "returns": "Array",
+  "examples": [
+   "=SORT(A1:C100,2,-1)",
+   "=SORT(FILTER(A:C,B:B>50),3,1)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "UNIQUE",
+  "category": "Dynamic",
+  "syntax": "UNIQUE(array, [by_col], [exactly_once])",
+  "description": "Return unique values. Excel 365+.",
+  "returns": "Array",
+  "examples": [
+   "=UNIQUE(A1:A100)",
+   "=UNIQUE(A:A,,TRUE)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "SEQUENCE",
+  "category": "Dynamic",
+  "syntax": "SEQUENCE(rows, [columns], [start], [step])",
+  "description": "Generate a sequence of numbers. Excel 365+.",
+  "returns": "Array",
+  "examples": [
+   "=SEQUENCE(10)",
+   "=SEQUENCE(5,3,1,2)"
+  ],
+  "tips": null
+ },
+ {
+  "name": "LET",
+  "category": "Dynamic",
+  "syntax": "LET(name1, value1, [name2, value2], ..., calculation)",
+  "description": "Assign names to intermediate results. Excel 365+.",
+  "returns": "Value",
+  "examples": [
+   "=LET(x,A1*2,y,B1*3,x+y)"
+  ],
+  "tips": "Improves readability and performance of complex formulas."
+ },
+ {
+  "name": "LAMBDA",
+  "category": "Dynamic",
+  "syntax": "LAMBDA([parameter1, parameter2, ...], calculation)",
+  "description": "Create custom functions. Excel 365+.",
+  "returns": "Function",
+  "examples": [
+   "=LAMBDA(x,y,x^2+y^2)(3,4)"
+  ],
+  "tips": "Can be named via Name Manager for reuse."
+ }
+]

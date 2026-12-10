@@ -17,7 +17,15 @@ use tower_http::cors::CorsLayer;
 
 use crate::app::App;
 
+/// Tool permissions for a request from `peer`: this machine's files only for local requests,
+/// unless `tools.remote_file_access` is set.
+pub fn scope_for(app: &App, peer: SocketAddr) -> crate::tools::Scope {
+    crate::tools::Scope { files: peer.ip().is_loopback() || app.config.tools.remote_file_access, extra_read: Vec::new() }
+}
+
 pub async fn serve(app: App, host: &str, port: u16) -> Result<()> {
+    let app_tools_on = app.tools.policy.enabled;
+    let tools_desc = app.tools.policy.describe();
     let api_key = app.config.server.effective_api_key();
     let protected = Router::new()
         .merge(openai::routes())
@@ -46,7 +54,10 @@ pub async fn serve(app: App, host: &str, port: u16) -> Result<()> {
     }
     println!("  Web UI:      http://{addr}/");
     println!("  OpenAI API:  http://{addr}/v1  (POST /v1/chat/completions, GET /v1/models)");
-    axum::serve(listener, router)
+    if app_tools_on {
+        println!("  Tools:       on ({})", tools_desc);
+    }
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

@@ -16,6 +16,52 @@ pub struct Config {
     pub cpu_igpu: CpuIgpuConfig,
     pub generation: GenerationDefaults,
     pub server: ServerConfig,
+    /// Built-in tools the model can call.
+    pub tools: ToolsConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    /// Let models call the built-in tools (math, web, files, …).
+    pub enabled: bool,
+    /// Tool definitions sent with each message. Each costs ~60–150 prompt tokens, which the
+    /// model must process before answering; `find_tools` lets it fetch others on demand.
+    pub max_tools: usize,
+    /// Most generate → tool → generate rounds per answer.
+    pub max_rounds: usize,
+    /// Tool output longer than this (characters) is truncated before the model sees it.
+    pub max_result_chars: usize,
+    /// Allow tools that use the internet (web search, fetch, Wikipedia, stocks, HTTP).
+    pub network: bool,
+    /// Allow web tools to reach localhost and private network addresses (192.168.x.x, …).
+    pub allow_private_network: bool,
+    /// Folders file tools may read. Unset = your Documents, Downloads and Desktop.
+    pub read_dirs: Option<Vec<String>>,
+    /// Folder file-creating tools write to. Unset = Documents\rustAI.
+    pub write_dir: Option<String>,
+    /// Let requests from other machines (rai, API clients on the network) use this machine's
+    /// files. Requests from this machine always can (within `read_dirs`/`write_dir`).
+    pub remote_file_access: bool,
+    /// Use built-in tools for OpenAI-API requests that don't define their own `tools`.
+    pub openai_api: bool,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_tools: 6,
+            max_rounds: 8,
+            max_result_chars: 6000,
+            network: true,
+            allow_private_network: false,
+            read_dirs: None,
+            write_dir: None,
+            remote_file_access: false,
+            openai_api: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +124,7 @@ impl Default for Config {
             cpu_igpu: CpuIgpuConfig::default(),
             generation: GenerationDefaults::default(),
             server: ServerConfig::default(),
+            tools: ToolsConfig::default(),
         }
     }
 }

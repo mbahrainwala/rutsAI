@@ -11,13 +11,19 @@ use anyhow::Result;
 use openvino_genai_sys::Api;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{ChatMessage, Device, EngineOptions, GenParams, GenStats, Image, ModelKind, Pipeline};
+use super::{ChatMessage, Device, EngineOptions, GenParams, GenStats, Image, ModelKind, Pipeline, ToolCall};
 
 #[derive(Debug)]
 pub enum Event {
     /// Progress note, e.g. "compiling model for NPU".
     Status(String),
     Token(String),
+    /// The model called a built-in tool (the agent loop runs it).
+    ToolCall(ToolCall),
+    /// A built-in tool finished; `output` is what the model sees.
+    ToolResult { id: String, name: String, ok: bool, output: String },
+    /// The model called tools defined by an API client: the client runs them.
+    ClientToolCalls(Vec<ToolCall>),
     Done(GenStats),
     Error(String),
 }
@@ -43,6 +49,7 @@ struct GenJob {
     target: Target,
     messages: Vec<ChatMessage>,
     images: Vec<Image>,
+    tools: Option<Arc<serde_json::Value>>,
     params: GenParams,
     cancel: Arc<AtomicBool>,
     events: UnboundedSender<Event>,
@@ -91,13 +98,22 @@ impl Engine {
         }
     }
 
-    pub fn submit(&self, target: Target, messages: Vec<ChatMessage>, images: Vec<Image>, params: GenParams) -> Request {
+    /// Queue a generation. `cancel` is shared, so a caller can stop several requests with one flag.
+    pub fn submit(
+        &self,
+        target: Target,
+        messages: Vec<ChatMessage>,
+        images: Vec<Image>,
+        tools: Option<Arc<serde_json::Value>>,
+        params: GenParams,
+        cancel: Arc<AtomicBool>,
+    ) -> Request {
         let (etx, erx) = unbounded_channel();
-        let cancel = Arc::new(AtomicBool::new(false));
         let job = GenJob {
             target,
             messages,
             images,
+            tools,
             params,
             cancel: cancel.clone(),
             events: etx,
@@ -159,7 +175,7 @@ fn run(api: &Api, opts: &EngineOptions, rx: mpsc::Receiver<Job>, slot: &Mutex<Op
             }
         }
         let (_, pipe) = loaded.as_mut().expect("model loaded");
-        let res: Result<GenStats> = pipe.generate(&job.messages, &job.images, &job.params, &mut |chunk| {
+        let res: Result<GenStats> = pipe.generate(&job.messages, &job.images, job.tools.as_deref(), &job.params, &mut |chunk| {
             !job.cancel.load(Ordering::Relaxed) && job.events.send(Event::Token(chunk.to_string())).is_ok()
         });
         let _ = job.events.send(match res {

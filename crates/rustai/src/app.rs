@@ -13,6 +13,8 @@ use crate::engine::worker::{Request, Target};
 use crate::engine::{ChatMessage, Engine, EngineOptions, GenParams, GenStats, Image};
 use crate::models::{self, ModelEntry, Registry};
 use crate::paths::Paths;
+use crate::tools::agent::{self, ToolMode, Turn};
+use crate::tools::{Policy, Scope, Toolkit};
 
 #[derive(Clone)]
 pub struct App {
@@ -28,6 +30,8 @@ pub struct App {
     pub npu_info: String,
     /// rustAI device -> OpenVINO device name on this machine.
     pub devices: DeviceMap,
+    /// Built-in tools (policy, HTTP client).
+    pub tools: Arc<Toolkit>,
 }
 
 /// Prompt-window headroom kept free below MAX_PROMPT_LEN for estimation error.
@@ -53,7 +57,9 @@ impl App {
         let npu_info = crate::runtime::npu_description(&api);
         let store = Store::open(&paths.db())?;
         let engine = Engine::start(Arc::new(api), opts);
+        let tools = Arc::new(Toolkit::new(Policy::from_config(&config.tools, &paths.home), paths.home.clone()));
         Ok(Self {
+            tools,
             paths,
             default_model: Arc::new(RwLock::new(config.default_model.clone())),
             config: Arc::new(config),
@@ -110,7 +116,13 @@ impl App {
         (window as usize).saturating_sub(PROMPT_SAFETY_MARGIN)
     }
 
-    /// Fit `history` into the model's prompt window and queue generation on its device.
+    /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config).
+    pub fn builtin_tools(&self, scope: Scope) -> ToolMode {
+        if self.tools.policy.enabled { ToolMode::Builtin(scope) } else { ToolMode::Off }
+    }
+
+    /// Fit `history` into the model's prompt window and start the reply on its device, running
+    /// tool calls as the model makes them (see [`crate::tools::agent`]).
     /// `images` go with the latest user message (vision-language models only).
     pub fn generate(
         &self,
@@ -119,14 +131,26 @@ impl App {
         history: &[ChatMessage],
         images: Vec<Image>,
         params: GenParams,
+        tools: ToolMode,
     ) -> Result<(Request, usize)> {
         if !images.is_empty() && model.kind != crate::device::ModelKind::Vlm {
             bail!("model '{}' is text-only; pick a vision-language model to send images", model.id);
         }
+        let budget = self.max_prompt_tokens(model.device);
+        // Room for tool definitions (sent with every round) and the first tool results.
+        let reserve = match &tools {
+            ToolMode::Off => 0,
+            ToolMode::Builtin(_) => self.tools.policy.max_tools * 130 + 400,
+            ToolMode::Client(v) => v.to_string().len() / 3 + 100,
+        };
+        let system = match &tools {
+            ToolMode::Builtin(_) => Some(with_tool_hint(system)),
+            _ => system.map(str::to_string),
+        };
         let (messages, dropped) = session::build_prompt(
-            system,
+            system.as_deref(),
             history,
-            self.max_prompt_tokens(model.device),
+            budget.saturating_sub(reserve).max(budget / 3),
             models::supports_system_role(&model.path),
         )?;
         let target = Target {
@@ -136,7 +160,8 @@ impl App {
             device: model.device,
             ov_device: self.devices.resolve(model.device)?,
         };
-        Ok((self.engine.submit(target, messages, images, params), dropped))
+        let turn = Turn { target, messages, images, params, mode: tools, prompt_budget: budget };
+        Ok((agent::start(&self.engine, &self.tools, turn), dropped))
     }
 
     /// Move a model to another device (unloading it first if it is resident).
@@ -148,7 +173,8 @@ impl App {
     }
 
     /// Store `user_text` (unless regenerating) and start the assistant's reply for a conversation.
-    pub fn conversation_turn(&self, conv: &Conversation, user_text: Option<&str>) -> Result<(Request, usize)> {
+    /// `scope` says which of this machine's files the request's tools may use (None: no tools).
+    pub fn conversation_turn(&self, conv: &Conversation, user_text: Option<&str>, scope: Option<Scope>) -> Result<(Request, usize)> {
         if let Some(text) = user_text {
             self.store.add_message(&conv.id, &ChatMessage::new("user", text), None)?;
         } else {
@@ -158,7 +184,7 @@ impl App {
         let system = self.store.persona(&conv.persona)?.map(|p| p.system_prompt);
         let history: Vec<ChatMessage> =
             self.store.messages(&conv.id)?.into_iter().map(|m| ChatMessage::new(&m.role, m.content)).collect();
-        self.generate(&model, system.as_deref(), &history, Vec::new(), self.default_params())
+        self.generate(&model, system.as_deref(), &history, Vec::new(), self.default_params(), scope.map(|s| self.builtin_tools(s)).unwrap_or(ToolMode::Off))
     }
 
     /// Persist the assistant reply and give the conversation a title after its first exchange.
@@ -173,6 +199,21 @@ impl App {
             self.store.update_conversation(&conv.id, Some(&session::title_from(&first.content)), None, None)?;
         }
         Ok(())
+    }
+}
+
+/// The persona's system prompt plus today's date and a nudge to use tools (models don't know
+/// the date, and guess arithmetic unless told not to).
+fn with_tool_hint(system: Option<&str>) -> String {
+    let today = chrono::Local::now().format("%A, %B %-d, %Y");
+    let hint = format!(
+        "Today is {today}. You have tools. Never do arithmetic in your head: call `calculate` (or \
+         the matching tool) for every calculation, and use tools for lookups, files, conversions and \
+         facts that may have changed. Then answer briefly in plain language using the tool results."
+    );
+    match system.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => format!("{s}\n\n{hint}"),
+        None => hint,
     }
 }
 

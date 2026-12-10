@@ -10,6 +10,7 @@ mod models;
 mod paths;
 mod runtime;
 mod server;
+mod tools;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -25,6 +26,8 @@ use crate::config::Config;
 use crate::engine::{ChatMessage, Event, GenStats};
 use crate::models::{Progress, PullOptions, Registry};
 use crate::paths::Paths;
+use crate::tools::Scope;
+use crate::tools::agent::ToolMode;
 
 #[derive(Parser)]
 #[command(name = "rustai", version, about = "Local AI assistant that runs open-weight LLMs on the Intel NPU")]
@@ -90,6 +93,9 @@ enum Cmd {
         /// Resume a saved conversation (id or id prefix)
         #[arg(short, long)]
         resume: Option<String>,
+        /// Don't let the model call built-in tools
+        #[arg(long)]
+        no_tools: bool,
     },
     /// One-shot question (not saved)
     Ask {
@@ -101,6 +107,9 @@ enum Cmd {
         /// Attach an image file (vision-language models); repeatable
         #[arg(short, long)]
         image: Vec<PathBuf>,
+        /// Don't let the model call built-in tools
+        #[arg(long)]
+        no_tools: bool,
     },
     /// Run the OpenAI-compatible API and web UI
     Serve {
@@ -249,7 +258,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Ask { prompt, model, persona, image } => {
+        Cmd::Ask { prompt, model, persona, image, no_tools } => {
             let app = App::start(paths, config)?;
             let model = app.model(model.as_deref())?;
             let persona = persona.unwrap_or_else(|| app.config.default_persona.clone());
@@ -259,14 +268,15 @@ fn main() -> Result<()> {
                 .iter()
                 .map(|p| std::fs::read(p).map_err(anyhow::Error::from).and_then(|b| images::from_bytes(&b)))
                 .collect::<Result<Vec<_>>>()?;
-            let (req, _) = app.generate(&model, system.as_deref(), &history, images, app.default_params())?;
+            let tools = if no_tools { ToolMode::Off } else { app.builtin_tools(Scope::local()) };
+            let (req, _) = app.generate(&model, system.as_deref(), &history, images, app.default_params(), tools)?;
             let (_, stats) = print_stream(req)?;
             print_stats(&stats);
             Ok(())
         }
-        Cmd::Chat { model, persona, resume } => {
+        Cmd::Chat { model, persona, resume, no_tools } => {
             let app = App::start(paths, config)?;
-            repl(&app, model, persona, resume)
+            repl(&app, model, persona, resume, !no_tools)
         }
         Cmd::Serve { host, port } => {
             let host = host.unwrap_or_else(|| config.server.host.clone());
@@ -302,6 +312,8 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
     let mut text = String::new();
     let mut result = Err(anyhow::anyhow!("generation ended unexpectedly"));
     let mut out = std::io::stdout();
+    // Whether the cursor is at the start of a line (tool lines go on their own lines).
+    let mut at_line_start = true;
     while let Some(ev) = events.blocking_recv() {
         match ev {
             Event::Status(s) => eprintln!("\x1b[2m{s}\x1b[0m"),
@@ -309,7 +321,21 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
                 text.push_str(&t);
                 print!("{t}");
                 out.flush().ok();
+                at_line_start = t.ends_with('\n');
             }
+            Event::ToolCall(c) => {
+                if !at_line_start {
+                    println!();
+                }
+                eprintln!("\x1b[36m⚙ {}({})\x1b[0m", c.function.name, compact_args(&c.function.arguments));
+                at_line_start = true;
+            }
+            Event::ToolResult { ok, output, .. } => {
+                let first: String = output.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(110).collect();
+                let more = if output.lines().filter(|l| !l.trim().is_empty()).count() > 1 { " …" } else { "" };
+                eprintln!("\x1b[{}m  ↳ {first}{more}\x1b[0m", if ok { "2" } else { "33" });
+            }
+            Event::ClientToolCalls(_) => {}
             Event::Done(s) => {
                 result = Ok(s);
                 break;
@@ -323,6 +349,22 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
     *CURRENT.lock().unwrap() = None;
     println!();
     result.map(|s| (text, s))
+}
+
+/// `{"expression": "2+2", "x": 3}` → `expression="2+2", x=3` (shortened).
+fn compact_args(v: &serde_json::Value) -> String {
+    let s = match v.as_object() {
+        Some(o) => o
+            .iter()
+            .map(|(k, v)| match v {
+                serde_json::Value::String(s) => format!("{k}={s:?}"),
+                v => format!("{k}={v}"),
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        None => v.to_string(),
+    };
+    if s.chars().count() > 120 { format!("{}…", s.chars().take(120).collect::<String>()) } else { s }
 }
 
 fn print_stats(s: &GenStats) {
@@ -343,9 +385,10 @@ const HELP: &str = "Commands:
   /persona [name]      show personas or switch this conversation's persona
   /model [id]          show models or switch this conversation's model
   /regen               regenerate the last answer
+  /tools [on|off]      let the model call built-in tools (math, web, files…)
   /exit                quit          (Ctrl-C stops a running answer)";
 
-fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Option<String>) -> Result<()> {
+fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Option<String>, mut use_tools: bool) -> Result<()> {
     let mut conv: Conversation = match resume {
         Some(id) => app.store.conversation(&id)?.ok_or_else(|| anyhow::anyhow!("no conversation '{id}'"))?,
         None => {
@@ -430,6 +473,14 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
                     Err(e) => println!("{e}"),
                 },
                 "regen" => regen = true,
+                "tools" => {
+                    use_tools = match arg {
+                        "on" => true,
+                        "off" => false,
+                        _ => !use_tools,
+                    };
+                    println!("Tools {}", if use_tools { "on" } else { "off" });
+                }
                 _ => println!("Unknown command. {HELP}"),
             }
             if !regen {
@@ -437,7 +488,8 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
             }
         }
 
-        let (req, dropped) = match app.conversation_turn(&conv, if regen { None } else { Some(input) }) {
+        let scope = use_tools.then(Scope::local);
+        let (req, dropped) = match app.conversation_turn(&conv, if regen { None } else { Some(input) }, scope) {
             Ok(r) => r,
             Err(e) => {
                 println!("\x1b[31m{e:#}\x1b[0m");
