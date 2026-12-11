@@ -52,6 +52,7 @@ impl App {
             npu_min_response_len: config.npu.min_response_len,
             npu_generate_hint: config.npu.generate_hint.clone(),
             cache_dir: paths.npu_cache(),
+            cpu_threads: config.cpu_igpu.cpu_threads(),
         };
         std::fs::create_dir_all(&opts.cache_dir)?;
         let npu_info = crate::runtime::npu_description(&api);

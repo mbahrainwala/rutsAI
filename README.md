@@ -59,7 +59,8 @@ There are two programs:
 | **Visual Studio Build Tools** (C++ workload) | Rust's MSVC toolchain needs these. rustup offers to install them. |
 | **Python 3.10 or newer** on `PATH` | Used **only** to convert models; inference needs no Python. Not needed if you only use pre-converted OpenVINO models. |
 | **Disk space** | About 1 GB for the runtime, about 3 GB for the conversion tools, plus about 0.6 GB per 1B model parameters. Conversion temporarily needs room for the original download as well. |
-| **RAM** | 16 GB minimum; 32 GB recommended for 7–8B models. |
+| **CPU** | Minimum: a **64-bit CPU with 4 cores**. rustAI leaves two cores free for your other work, so more cores mean faster CPU models (see `cpu_threads` in [Configuration](#8-configuration)). |
+| **RAM** | Minimum **4 GB**, enough for small models (about 0.5–1.5B parameters). 16 GB for 7–9B models; 32 GB recommended for larger models or several apps at once. |
 
 ---
 
@@ -653,6 +654,7 @@ generate_hint = "BEST_PERF" # or "FAST_COMPILE" (faster first load, slower gener
 
 [cpu_igpu]
 max_prompt_len = 8192       # conversation-history budget for CPU/iGPU models (no static window; bigger = more KV-cache RAM)
+cpu_threads = 0             # CPU inference threads; 0 = all logical cores but two (left free for you)
 
 [generation]
 max_new_tokens = 1024

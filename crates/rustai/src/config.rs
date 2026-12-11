@@ -81,12 +81,26 @@ pub struct CpuIgpuConfig {
     /// Prompt budget (tokens) for conversation history; these devices have no static window,
     /// but the KV cache grows with it.
     pub max_prompt_len: u32,
+    /// CPU threads for inference. 0 = all logical cores but two, leaving two free for other work.
+    pub cpu_threads: u32,
 }
 
 impl Default for CpuIgpuConfig {
     fn default() -> Self {
         Self {
             max_prompt_len: 8192,
+            cpu_threads: 0,
+        }
+    }
+}
+
+impl CpuIgpuConfig {
+    /// Threads CPU models run on: the configured count, or all logical cores minus two.
+    pub fn cpu_threads(&self) -> u32 {
+        let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
+        match self.cpu_threads {
+            0 => cores.saturating_sub(2).max(1),
+            n => n.min(cores),
         }
     }
 }

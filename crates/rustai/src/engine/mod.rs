@@ -133,6 +133,8 @@ pub struct EngineOptions {
     pub npu_generate_hint: String,
     /// Compiled-model cache (NPU blobs, GPU kernels).
     pub cache_dir: std::path::PathBuf,
+    /// Inference threads for CPU models.
+    pub cpu_threads: u32,
 }
 
 /// An RGB8 image for vision-language models.
@@ -235,6 +237,12 @@ impl<'a> Pipeline<'a> {
                 opts.npu_min_response_len.to_string(),
             ));
             props.push(("GENERATE_HINT".into(), opts.npu_generate_hint.clone()));
+        }
+        if device == Device::Cpu {
+            // Use all but a couple of cores. By default OpenVINO runs latency-bound work on the
+            // performance cores only; allow every core type so the thread count is honoured.
+            props.push(("INFERENCE_NUM_THREADS".into(), opts.cpu_threads.to_string()));
+            props.push(("SCHEDULING_CORE_TYPE".into(), "ANY_CORE".into()));
         }
         let raw = match kind {
             ModelKind::Llm => Raw::Llm(create_raw(
