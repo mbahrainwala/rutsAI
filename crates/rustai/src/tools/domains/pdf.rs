@@ -252,7 +252,7 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
         s += &format!("Page size: {:.1} × {:.1} in{name}{}\n", w / 72.0, h / 72.0, if w > h { ", landscape" } else { "" });
         // Sample up to 5 pages for a text layer.
         let sample: Vec<i32> = (0..n).take(5).collect();
-        let with_text = sample.iter().filter(|i| pages.get(**i as _).ok().and_then(|p| p.text().ok()).map(|t| t.all().split_whitespace().count() > 5).unwrap_or(false)).count();
+        let with_text = sample.iter().filter(|i| pages.get(**i as _).ok().map(|p| p.text().map(|t| t.all().split_whitespace().count() > 5).unwrap_or(false)).unwrap_or(false)).count();
         s += &format!(
             "Text layer: {}\n",
             match with_text {
