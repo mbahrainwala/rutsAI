@@ -51,7 +51,11 @@ fn find_tools(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 pub fn groups() -> Vec<&'static str> {
-    let mut g: Vec<&str> = all().iter().map(|t| t.group).filter(|g| *g != "meta").collect();
+    let mut g: Vec<&str> = all()
+        .iter()
+        .map(|t| t.group)
+        .filter(|g| *g != "meta")
+        .collect();
     g.sort();
     g.dedup();
     g

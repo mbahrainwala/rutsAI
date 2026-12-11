@@ -30,7 +30,12 @@ pub fn convert(
         ModelKind::Llm => "text-generation-with-past",
         ModelKind::Vlm => "image-text-to-text",
     };
-    cmd.args(["export", "openvino", "-m"]).arg(src).args(["--task", task, "--weight-format", "int4"]);
+    cmd.args(["export", "openvino", "-m"]).arg(src).args([
+        "--task",
+        task,
+        "--weight-format",
+        "int4",
+    ]);
     if device == Device::Npu {
         cmd.args(["--sym", "--ratio", "1.0", "--group-size", "-1"]);
     }
@@ -41,17 +46,34 @@ pub fn convert(
         // Conversion must never phone home for a different revision of the files we downloaded.
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1");
-    let layout = if device == Device::Npu { "symmetric channel-wise, for the NPU" } else { "group-wise" };
-    p.say(&format!("Converting to OpenVINO INT4 ({layout}) — this runs on the CPU and can take a while…"));
+    let layout = if device == Device::Npu {
+        "symmetric channel-wise, for the NPU"
+    } else {
+        "group-wise"
+    };
+    p.say(&format!(
+        "Converting to OpenVINO INT4 ({layout}) — this runs on the CPU and can take a while…"
+    ));
     if p.interactive {
         crate::runtime::run(&mut cmd)?;
     } else {
         run_captured(&mut cmd, p)?;
     }
-    let main_model = if kind == ModelKind::Vlm { "openvino_language_model.xml" } else { "openvino_model.xml" };
-    for f in [main_model, "openvino_tokenizer.xml", "openvino_detokenizer.xml"] {
+    let main_model = if kind == ModelKind::Vlm {
+        "openvino_language_model.xml"
+    } else {
+        "openvino_model.xml"
+    };
+    for f in [
+        main_model,
+        "openvino_tokenizer.xml",
+        "openvino_detokenizer.xml",
+    ] {
         if !out.join(f).exists() {
-            bail!("conversion finished but {f} is missing in {}", out.display());
+            bail!(
+                "conversion finished but {f} is missing in {}",
+                out.display()
+            );
         }
     }
     Ok(())

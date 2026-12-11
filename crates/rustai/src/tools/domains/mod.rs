@@ -9,27 +9,30 @@ mod astronomy;
 mod biology;
 mod calculus;
 mod chemistry;
+mod color;
+mod data;
 mod datetime;
+mod docx;
 mod encoding;
+mod exceldata;
 mod files;
 mod finance;
 mod generate;
-mod color;
-mod data;
-mod exceldata;
-mod text;
-mod web;
+mod geometry;
+mod health;
+mod image;
+mod math;
 mod network;
 mod ocr;
 mod office;
-mod geometry;
-mod health;
-mod math;
-mod units;
-mod physics;
 mod pdf;
+mod physics;
 mod probability;
 mod stocks;
+mod text;
+mod units;
+mod web;
+mod xlsx;
 
 use super::Tool;
 
@@ -61,5 +64,8 @@ pub fn all() -> Vec<Tool> {
     v.extend(stocks::tools());
     v.extend(files::tools());
     v.extend(pdf::tools());
+    v.extend(image::tools());
+    v.extend(xlsx::tools());
+    v.extend(docx::tools());
     v
 }

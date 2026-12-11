@@ -38,7 +38,11 @@ pub fn path() -> Result<PathBuf> {
         return Ok(PathBuf::from(p));
     }
     let base = directories::BaseDirs::new().context("cannot determine the config directory")?;
-    let dir = if cfg!(windows) || cfg!(target_os = "macos") { "rustAI" } else { "rustai" };
+    let dir = if cfg!(windows) || cfg!(target_os = "macos") {
+        "rustAI"
+    } else {
+        "rustai"
+    };
     Ok(base.config_dir().join(dir).join("rai.toml"))
 }
 
@@ -69,7 +73,13 @@ impl ClientConfig {
                 return Ok((r.to_string(), s.clone()));
             }
             if r.contains("://") || r.contains(':') || r.contains('.') {
-                return Ok((r.to_string(), Server { url: normalize_url(r)?, ..Default::default() }));
+                return Ok((
+                    r.to_string(),
+                    Server {
+                        url: normalize_url(r)?,
+                        ..Default::default()
+                    },
+                ));
             }
             bail!("no server profile named '{r}' (see `rai server list`)");
         }
@@ -78,7 +88,13 @@ impl ClientConfig {
         {
             return Ok((name.clone(), s.clone()));
         }
-        Ok(("local".into(), Server { url: DEFAULT_URL.into(), ..Default::default() }))
+        Ok((
+            "local".into(),
+            Server {
+                url: DEFAULT_URL.into(),
+                ..Default::default()
+            },
+        ))
     }
 }
 
@@ -88,17 +104,28 @@ pub fn normalize_url(input: &str) -> Result<String> {
     if s.is_empty() {
         bail!("empty server URL");
     }
-    let with_scheme = if s.contains("://") { s.to_string() } else { format!("http://{s}") };
+    let with_scheme = if s.contains("://") {
+        s.to_string()
+    } else {
+        format!("http://{s}")
+    };
     let (scheme, rest) = with_scheme.split_once("://").unwrap();
     if scheme != "http" && scheme != "https" {
         bail!("unsupported URL scheme '{scheme}' (use http or https)");
     }
     let host_part = rest.split('/').next().unwrap_or("");
-    let has_port = host_part.rsplit_once(':').is_some_and(|(_, p)| p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty());
+    let has_port = host_part
+        .rsplit_once(':')
+        .is_some_and(|(_, p)| p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty());
     // A trailing /v1 (OpenAI-style base URL) is accepted and stripped.
     let rest = rest.trim_end_matches("/v1");
-    Ok(if has_port || scheme == "https" { format!("{scheme}://{rest}") } else {
-        let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, String::new()));
+    Ok(if has_port || scheme == "https" {
+        format!("{scheme}://{rest}")
+    } else {
+        let (host, path) = rest
+            .split_once('/')
+            .map(|(h, p)| (h, format!("/{p}")))
+            .unwrap_or((rest, String::new()));
         format!("{scheme}://{host}:11500{path}")
     })
 }
@@ -110,10 +137,22 @@ mod tests {
     #[test]
     fn urls() {
         assert_eq!(normalize_url("myhost").unwrap(), "http://myhost:11500");
-        assert_eq!(normalize_url("10.0.0.5:8080").unwrap(), "http://10.0.0.5:8080");
-        assert_eq!(normalize_url("http://box:11500/").unwrap(), "http://box:11500");
-        assert_eq!(normalize_url("http://box:11500/v1").unwrap(), "http://box:11500");
-        assert_eq!(normalize_url("https://ai.example.com").unwrap(), "https://ai.example.com");
+        assert_eq!(
+            normalize_url("10.0.0.5:8080").unwrap(),
+            "http://10.0.0.5:8080"
+        );
+        assert_eq!(
+            normalize_url("http://box:11500/").unwrap(),
+            "http://box:11500"
+        );
+        assert_eq!(
+            normalize_url("http://box:11500/v1").unwrap(),
+            "http://box:11500"
+        );
+        assert_eq!(
+            normalize_url("https://ai.example.com").unwrap(),
+            "https://ai.example.com"
+        );
         assert!(normalize_url("ftp://x").is_err());
     }
 
@@ -121,10 +160,19 @@ mod tests {
     fn resolve_order() {
         let mut c = ClientConfig::default();
         assert_eq!(c.resolve(None).unwrap().1.url, DEFAULT_URL);
-        c.servers.insert("home".into(), Server { url: "http://home:11500".into(), ..Default::default() });
+        c.servers.insert(
+            "home".into(),
+            Server {
+                url: "http://home:11500".into(),
+                ..Default::default()
+            },
+        );
         c.current = Some("home".into());
         assert_eq!(c.resolve(None).unwrap().0, "home");
-        assert_eq!(c.resolve(Some("other:9000")).unwrap().1.url, "http://other:9000");
+        assert_eq!(
+            c.resolve(Some("other:9000")).unwrap().1.url,
+            "http://other:9000"
+        );
         assert!(c.resolve(Some("nosuch")).is_err());
     }
 }

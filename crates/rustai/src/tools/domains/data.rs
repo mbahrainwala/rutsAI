@@ -16,7 +16,11 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("pattern", Ty::Str, "the regex"),
                 req("input", Ty::Str, "text to search"),
-                opt("flags", Ty::Str, "i (ignore case), m (multiline), s (dot matches newline), x (verbose)"),
+                opt(
+                    "flags",
+                    Ty::Str,
+                    "i (ignore case), m (multiline), s (dot matches newline), x (verbose)",
+                ),
             ],
             access: Access::Pure,
             run: regex_test,
@@ -30,7 +34,11 @@ pub fn tools() -> Vec<Tool> {
                 req("pattern", Ty::Str, "the regex"),
                 req("replacement", Ty::Str, "replacement ($1, ${name})"),
                 req("input", Ty::Str, "text"),
-                opt("replaceAll", Ty::Bool, "all matches (default true) or only the first"),
+                opt(
+                    "replaceAll",
+                    Ty::Bool,
+                    "all matches (default true) or only the first",
+                ),
                 opt("flags", Ty::Str, "i, m, s, x"),
             ],
             access: Access::Pure,
@@ -59,7 +67,10 @@ pub fn tools() -> Vec<Tool> {
             group: "json",
             description: "Extract values from JSON by path: 'a.b', 'items[0].price', 'users[*].email', 'items[-1]', '$.a.b'.",
             keywords: "json query path extract value field jsonpath",
-            params: vec![req("json", Ty::Str, "the JSON"), req("path", Ty::Str, "path expression")],
+            params: vec![
+                req("json", Ty::Str, "the JSON"),
+                req("path", Ty::Str, "path expression"),
+            ],
             access: Access::Pure,
             run: json_query,
         },
@@ -68,7 +79,10 @@ pub fn tools() -> Vec<Tool> {
             group: "json",
             description: "Compare two JSON documents: added, removed and changed values with their paths.",
             keywords: "json diff compare difference changes two documents",
-            params: vec![req("json1", Ty::Str, "original"), req("json2", Ty::Str, "modified")],
+            params: vec![
+                req("json1", Ty::Str, "original"),
+                req("json2", Ty::Str, "modified"),
+            ],
             access: Access::Pure,
             run: json_diff,
         },
@@ -77,7 +91,17 @@ pub fn tools() -> Vec<Tool> {
             group: "json",
             description: "Transform JSON: minify, pretty, sort_keys, flatten (dotted keys), unflatten, or schema (infer a JSON Schema).",
             keywords: "json minify sort keys flatten unflatten schema infer transform",
-            params: vec![req("json", Ty::Str, "the JSON"), req("operation", Ty::Str, "operation").one_of(&["minify", "pretty", "sort_keys", "flatten", "unflatten", "schema"])],
+            params: vec![
+                req("json", Ty::Str, "the JSON"),
+                req("operation", Ty::Str, "operation").one_of(&[
+                    "minify",
+                    "pretty",
+                    "sort_keys",
+                    "flatten",
+                    "unflatten",
+                    "schema",
+                ]),
+            ],
             access: Access::Pure,
             run: json_transform,
         },
@@ -104,7 +128,14 @@ pub fn tools() -> Vec<Tool> {
             group: "csv",
             description: "Parse CSV (delimiter auto-detected: , ; tab |) into JSON: objects when there is a header, arrays otherwise. Numbers and booleans are typed.",
             keywords: "csv to json parse convert comma separated tsv",
-            params: vec![req("csv", Ty::Str, "the CSV text"), opt("hasHeader", Ty::Bool, "first row is a header (default true)")],
+            params: vec![
+                req("csv", Ty::Str, "the CSV text"),
+                opt(
+                    "hasHeader",
+                    Ty::Bool,
+                    "first row is a header (default true)",
+                ),
+            ],
             access: Access::Pure,
             run: csv_to_json,
         },
@@ -122,7 +153,14 @@ pub fn tools() -> Vec<Tool> {
             group: "csv",
             description: "Profile CSV data: rows, columns, per-column type, empties, unique values, min/max/mean/median for numbers, top values.",
             keywords: "csv statistics analyze columns profile summary data",
-            params: vec![req("csv", Ty::Str, "the CSV text"), opt("hasHeader", Ty::Bool, "first row is a header (default true)")],
+            params: vec![
+                req("csv", Ty::Str, "the CSV text"),
+                opt(
+                    "hasHeader",
+                    Ty::Bool,
+                    "first row is a header (default true)",
+                ),
+            ],
             access: Access::Pure,
             run: csv_stats,
         },
@@ -148,7 +186,11 @@ fn regex_test(_: &Ctx, a: &Args) -> Result<String> {
     let input = a.str("input")?;
     let re = build_regex(&pattern, a.opt_str("flags"))?;
     let names: Vec<Option<String>> = re.capture_names().map(|n| n.map(String::from)).collect();
-    let mut s = heading("Regex Test") + &format!("Pattern: {pattern}\nInput: {} chars\n\n", input.chars().count());
+    let mut s = heading("Regex Test")
+        + &format!(
+            "Pattern: {pattern}\nInput: {} chars\n\n",
+            input.chars().count()
+        );
     let mut n = 0;
     for c in re.captures_iter(&input) {
         let c = c.map_err(|e| anyhow!("regex aborted: {e} (catastrophic backtracking?)"))?;
@@ -160,9 +202,18 @@ fn regex_test(_: &Ctx, a: &Args) -> Result<String> {
         let m = c.get(0).unwrap();
         let col = input[..m.start()].chars().count();
         let line = input[..m.start()].matches('\n').count() + 1;
-        s += &format!("Match {n}: {:?} at {col}–{} (line {line})\n", clip(m.as_str(), 200), col + m.as_str().chars().count());
+        s += &format!(
+            "Match {n}: {:?} at {col}–{} (line {line})\n",
+            clip(m.as_str(), 200),
+            col + m.as_str().chars().count()
+        );
         for i in 1..c.len() {
-            let label = names.get(i).cloned().flatten().map(|x| format!("'{x}'")).unwrap_or_else(|| i.to_string());
+            let label = names
+                .get(i)
+                .cloned()
+                .flatten()
+                .map(|x| format!("'{x}'"))
+                .unwrap_or_else(|| i.to_string());
             match c.get(i) {
                 Some(g) => s += &format!("  group {label}: {:?}\n", clip(g.as_str(), 200)),
                 None => s += &format!("  group {label}: (no match)\n"),
@@ -183,9 +234,18 @@ fn regex_replace(_: &Ctx, a: &Args) -> Result<String> {
     let rep = a.str("replacement")?;
     let re = build_regex(&pattern, a.opt_str("flags"))?;
     let all = a.bool_or("replaceAll", true)?;
-    let count = re.find_iter(&input).take(if all { usize::MAX } else { 1 }).filter(|m| m.is_ok()).count();
-    let out = re.try_replacen(&input, if all { 0 } else { 1 }, rep.as_str()).map_err(|e| anyhow!("regex aborted: {e}"))?;
-    Ok(format!("{}Replacements: {count}\n\nResult:\n{out}", heading("Regex Replace")))
+    let count = re
+        .find_iter(&input)
+        .take(if all { usize::MAX } else { 1 })
+        .filter(|m| m.is_ok())
+        .count();
+    let out = re
+        .try_replacen(&input, if all { 0 } else { 1 }, rep.as_str())
+        .map_err(|e| anyhow!("regex aborted: {e}"))?;
+    Ok(format!(
+        "{}Replacements: {count}\n\nResult:\n{out}",
+        heading("Regex Replace")
+    ))
 }
 
 fn class_desc(c: char) -> Option<&'static str> {
@@ -227,14 +287,23 @@ fn regex_explain(_: &Ctx, a: &Args) -> Result<String> {
                 i += 1;
                 let c = ch[i];
                 if c == 'p' || c == 'P' {
-                    let end = ch[i..].iter().position(|x| *x == '}').map(|e| i + e).unwrap_or(i);
+                    let end = ch[i..]
+                        .iter()
+                        .position(|x| *x == '}')
+                        .map(|e| i + e)
+                        .unwrap_or(i);
                     let prop: String = ch[i + 1..=end].iter().collect();
                     i = end;
-                    format!("a character {}in Unicode class {prop}", if c == 'P' { "NOT " } else { "" })
+                    format!(
+                        "a character {}in Unicode class {prop}",
+                        if c == 'P' { "NOT " } else { "" }
+                    )
                 } else if c.is_ascii_digit() {
                     format!("the same text matched by group {c} (backreference)")
                 } else {
-                    class_desc(c).map(String::from).unwrap_or_else(|| format!("the literal character '{c}'"))
+                    class_desc(c)
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("the literal character '{c}'"))
                 }
             }
             '[' => {
@@ -277,19 +346,35 @@ fn regex_explain(_: &Ctx, a: &Args) -> Result<String> {
                     i += 3;
                     "start of negative lookbehind: must NOT be preceded by".into()
                 } else if rest.starts_with("(?P<") || rest.starts_with("(?<") {
-                    let end = ch[i..].iter().position(|x| *x == '>').map(|e| i + e).unwrap_or(i);
-                    let name: String = ch[i..=end].iter().collect::<String>().trim_start_matches("(?P<").trim_start_matches("(?<").trim_end_matches('>').to_string();
+                    let end = ch[i..]
+                        .iter()
+                        .position(|x| *x == '>')
+                        .map(|e| i + e)
+                        .unwrap_or(i);
+                    let name: String = ch[i..=end]
+                        .iter()
+                        .collect::<String>()
+                        .trim_start_matches("(?P<")
+                        .trim_start_matches("(?<")
+                        .trim_end_matches('>')
+                        .to_string();
                     i = end;
                     group_no += 1;
                     format!("start of capture group {group_no} named '{name}'")
                 } else if rest.starts_with("(?") {
-                    let end = ch[i..].iter().position(|x| *x == ')' || *x == ':').map(|e| i + e).unwrap_or(i);
+                    let end = ch[i..]
+                        .iter()
+                        .position(|x| *x == ')' || *x == ':')
+                        .map(|e| i + e)
+                        .unwrap_or(i);
                     let flags: String = ch[i + 2..end].iter().collect();
                     if ch.get(end) == Some(&')') {
                         depth -= 1;
                     }
                     i = end;
-                    format!("inline flags '{flags}' (i=ignore case, m=multiline, s=dot-all, x=verbose)")
+                    format!(
+                        "inline flags '{flags}' (i=ignore case, m=multiline, s=dot-all, x=verbose)"
+                    )
                 } else {
                     group_no += 1;
                     format!("start of capture group {group_no}")
@@ -301,12 +386,19 @@ fn regex_explain(_: &Ctx, a: &Args) -> Result<String> {
             }
             c => {
                 let mut j = i;
-                while j + 1 < ch.len() && !"\\^$.|?*+()[]{}".contains(ch[j + 1]) && !(j + 2 < ch.len() && "?*+{".contains(ch[j + 2])) {
+                while j + 1 < ch.len()
+                    && !"\\^$.|?*+()[]{}".contains(ch[j + 1])
+                    && !(j + 2 < ch.len() && "?*+{".contains(ch[j + 2]))
+                {
                     j += 1;
                 }
                 let lit: String = ch[i..=j].iter().collect();
                 i = j;
-                if lit.chars().count() == 1 { format!("the character '{c}'") } else { format!("the text \"{lit}\"") }
+                if lit.chars().count() == 1 {
+                    format!("the character '{c}'")
+                } else {
+                    format!("the text \"{lit}\"")
+                }
             }
         };
         i += 1;
@@ -342,7 +434,14 @@ fn regex_explain(_: &Ctx, a: &Args) -> Result<String> {
             }
         }
         let tok: String = ch[start..i].iter().collect();
-        out += &format!("{indent}{tok:<14} {desc}{}\n", if q.is_empty() { String::new() } else { format!(", {q}") });
+        out += &format!(
+            "{indent}{tok:<14} {desc}{}\n",
+            if q.is_empty() {
+                String::new()
+            } else {
+                format!(", {q}")
+            }
+        );
     }
     Ok(out.trim_end().to_string())
 }
@@ -351,8 +450,18 @@ fn regex_explain(_: &Ctx, a: &Args) -> Result<String> {
 
 pub fn parse_json(s: &str) -> Result<Value> {
     serde_json::from_str(s.trim()).map_err(|e| {
-        let line = s.trim().lines().nth(e.line().saturating_sub(1)).unwrap_or("");
-        anyhow!("invalid JSON at line {}, column {}: {e}\n  {}\n  {}^", e.line(), e.column(), clip(line, 120), " ".repeat(e.column().saturating_sub(1).min(120)))
+        let line = s
+            .trim()
+            .lines()
+            .nth(e.line().saturating_sub(1))
+            .unwrap_or("");
+        anyhow!(
+            "invalid JSON at line {}, column {}: {e}\n  {}\n  {}^",
+            e.line(),
+            e.column(),
+            clip(line, 120),
+            " ".repeat(e.column().saturating_sub(1).min(120))
+        )
     })
 }
 
@@ -450,13 +559,22 @@ fn parse_path(p: &str) -> Result<Vec<Seg>> {
 }
 
 fn query<'a>(v: &'a Value, path: &[Seg]) -> Vec<&'a Value> {
-    let Some((first, rest)) = path.split_first() else { return vec![v] };
+    let Some((first, rest)) = path.split_first() else {
+        return vec![v];
+    };
     match (first, v) {
         (Seg::Key(k), Value::Object(m)) => m.get(k).map(|x| query(x, rest)).unwrap_or_default(),
-        (Seg::Key(k), Value::Array(a)) => a.iter().flat_map(|x| query(x, &[Seg::Key(k.clone())])).flat_map(|x| query(x, rest)).collect(),
+        (Seg::Key(k), Value::Array(a)) => a
+            .iter()
+            .flat_map(|x| query(x, &[Seg::Key(k.clone())]))
+            .flat_map(|x| query(x, rest))
+            .collect(),
         (Seg::Index(i), Value::Array(a)) => {
             let idx = if *i < 0 { a.len() as i64 + i } else { *i };
-            a.get(idx as usize).filter(|_| idx >= 0).map(|x| query(x, rest)).unwrap_or_default()
+            a.get(idx as usize)
+                .filter(|_| idx >= 0)
+                .map(|x| query(x, rest))
+                .unwrap_or_default()
         }
         (Seg::All, Value::Array(a)) => a.iter().flat_map(|x| query(x, rest)).collect(),
         (Seg::All, Value::Object(m)) => m.values().flat_map(|x| query(x, rest)).collect(),
@@ -471,7 +589,10 @@ fn json_query(_: &Ctx, a: &Args) -> Result<String> {
     let mut s = heading("JSON Query") + &format!("Path: {path}\nResults: {}\n\n", hits.len());
     if hits.is_empty() {
         let keys = match &v {
-            Value::Object(m) => format!("top-level keys: {}", m.keys().cloned().collect::<Vec<_>>().join(", ")),
+            Value::Object(m) => format!(
+                "top-level keys: {}",
+                m.keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
             Value::Array(a) => format!("root is an array of {} items", a.len()),
             _ => String::new(),
         };
@@ -485,7 +606,13 @@ fn json_query(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
-    let p = |k: &str| if path.is_empty() { k.to_string() } else { format!("{path}.{k}") };
+    let p = |k: &str| {
+        if path.is_empty() {
+            k.to_string()
+        } else {
+            format!("{path}.{k}")
+        }
+    };
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
             for (k, va) in x {
@@ -511,7 +638,12 @@ fn diff(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
                 }
             }
         }
-        _ if a != b => out.push(format!("~ {}: {} → {}", if path.is_empty() { "(root)" } else { path }, clip(&a.to_string(), 200), clip(&b.to_string(), 200))),
+        _ if a != b => out.push(format!(
+            "~ {}: {} → {}",
+            if path.is_empty() { "(root)" } else { path },
+            clip(&a.to_string(), 200),
+            clip(&b.to_string(), 200)
+        )),
         _ => {}
     }
 }
@@ -522,7 +654,8 @@ fn json_diff(_: &Ctx, a: &Args) -> Result<String> {
     let mut d = Vec::new();
     diff(&x, &y, "", &mut d);
     if d.is_empty() {
-        return Ok(heading("JSON Diff") + "The documents are identical (ignoring key order and formatting).");
+        return Ok(heading("JSON Diff")
+            + "The documents are identical (ignoring key order and formatting).");
     }
     let count = |c: char| d.iter().filter(|l| l.starts_with(c)).count();
     let (added, removed, changed) = (count('+'), count('-'), count('~'));
@@ -536,7 +669,11 @@ fn json_diff(_: &Ctx, a: &Args) -> Result<String> {
         removed,
         changed,
         d.join("\n"),
-        if total > 300 { format!("\n… {} more", total - 300) } else { String::new() }
+        if total > 300 {
+            format!("\n… {} more", total - 300)
+        } else {
+            String::new()
+        }
     ))
 }
 
@@ -545,7 +682,11 @@ fn sort_keys(v: &Value) -> Value {
         Value::Object(m) => {
             let mut keys: Vec<&String> = m.keys().collect();
             keys.sort();
-            Value::Object(keys.into_iter().map(|k| (k.clone(), sort_keys(&m[k]))).collect())
+            Value::Object(
+                keys.into_iter()
+                    .map(|k| (k.clone(), sort_keys(&m[k])))
+                    .collect(),
+            )
         }
         Value::Array(a) => Value::Array(a.iter().map(sort_keys).collect()),
         _ => v.clone(),
@@ -554,8 +695,21 @@ fn sort_keys(v: &Value) -> Value {
 
 fn flatten(v: &Value, prefix: &str, out: &mut Map<String, Value>) {
     match v {
-        Value::Object(m) if !m.is_empty() => m.iter().for_each(|(k, x)| flatten(x, &if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") }, out)),
-        Value::Array(a) if !a.is_empty() => a.iter().enumerate().for_each(|(i, x)| flatten(x, &format!("{prefix}[{i}]"), out)),
+        Value::Object(m) if !m.is_empty() => m.iter().for_each(|(k, x)| {
+            flatten(
+                x,
+                &if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                },
+                out,
+            )
+        }),
+        Value::Array(a) if !a.is_empty() => a
+            .iter()
+            .enumerate()
+            .for_each(|(i, x)| flatten(x, &format!("{prefix}[{i}]"), out)),
         _ => {
             out.insert(prefix.to_string(), v.clone());
         }
@@ -576,7 +730,11 @@ fn unflatten(m: &Map<String, Value>) -> Result<Value> {
                     if !cur.is_object() {
                         *cur = json!({});
                     }
-                    let e = cur.as_object_mut().unwrap().entry(key.clone()).or_insert_with(fresh);
+                    let e = cur
+                        .as_object_mut()
+                        .unwrap()
+                        .entry(key.clone())
+                        .or_insert_with(fresh);
                     if last {
                         *e = v.clone();
                     }
@@ -615,25 +773,38 @@ pub fn schema(v: &Value) -> Value {
             json!({"type": "object", "properties": props, "required": m.keys().collect::<Vec<_>>()})
         }
         Value::Array(a) => {
-            let items = a.iter().map(schema).fold(None::<Value>, |acc, s| match acc {
-                None => Some(s),
-                Some(p) if p == s => Some(p),
-                Some(p) => {
-                    // Merge objects: union of properties, required = intersection.
-                    if p["type"] == "object" && s["type"] == "object" {
-                        let mut props = p["properties"].as_object().cloned().unwrap_or_default();
-                        for (k, x) in s["properties"].as_object().cloned().unwrap_or_default() {
-                            props.entry(k).or_insert(x);
+            let items = a
+                .iter()
+                .map(schema)
+                .fold(None::<Value>, |acc, s| match acc {
+                    None => Some(s),
+                    Some(p) if p == s => Some(p),
+                    Some(p) => {
+                        // Merge objects: union of properties, required = intersection.
+                        if p["type"] == "object" && s["type"] == "object" {
+                            let mut props =
+                                p["properties"].as_object().cloned().unwrap_or_default();
+                            for (k, x) in s["properties"].as_object().cloned().unwrap_or_default() {
+                                props.entry(k).or_insert(x);
+                            }
+                            let req: Vec<Value> = p["required"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter(|r| s["required"].as_array().is_some_and(|x| x.contains(r)))
+                                .collect();
+                            Some(json!({"type": "object", "properties": props, "required": req}))
+                        } else {
+                            let mut types: Vec<Value> = [p["type"].clone(), s["type"].clone()]
+                                .into_iter()
+                                .flat_map(|t| if let Value::Array(x) = t { x } else { vec![t] })
+                                .collect();
+                            types.dedup();
+                            Some(json!({"type": types}))
                         }
-                        let req: Vec<Value> = p["required"].as_array().cloned().unwrap_or_default().into_iter().filter(|r| s["required"].as_array().is_some_and(|x| x.contains(r))).collect();
-                        Some(json!({"type": "object", "properties": props, "required": req}))
-                    } else {
-                        let mut types: Vec<Value> = [p["type"].clone(), s["type"].clone()].into_iter().flat_map(|t| if let Value::Array(x) = t { x } else { vec![t] }).collect();
-                        types.dedup();
-                        Some(json!({"type": types}))
                     }
-                }
-            });
+                });
             json!({"type": "array", "items": items.unwrap_or(json!({}))})
         }
         _ => json!({"type": kind(v)}),
@@ -652,10 +823,16 @@ fn json_transform(_: &Ctx, a: &Args) -> Result<String> {
             flatten(&v, "", &mut m);
             serde_json::to_string_pretty(&Value::Object(m))?
         }
-        "unflatten" => serde_json::to_string_pretty(&unflatten(v.as_object().ok_or_else(|| anyhow!("unflatten needs an object of dotted keys"))?)?)?,
+        "unflatten" => serde_json::to_string_pretty(&unflatten(
+            v.as_object()
+                .ok_or_else(|| anyhow!("unflatten needs an object of dotted keys"))?,
+        )?)?,
         "schema" => {
             let mut s = schema(&v);
-            s.as_object_mut().unwrap().insert("$schema".into(), json!("https://json-schema.org/draft/2020-12/schema"));
+            s.as_object_mut().unwrap().insert(
+                "$schema".into(),
+                json!("https://json-schema.org/draft/2020-12/schema"),
+            );
             serde_json::to_string_pretty(&s)?
         }
         _ => bail!("operation must be minify, pretty, sort_keys, flatten, unflatten or schema"),
@@ -664,7 +841,8 @@ fn json_transform(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn yaml_to_json(_: &Ctx, a: &Args) -> Result<String> {
-    let v: Value = serde_norway::from_str(&a.str("yaml")?).map_err(|e| anyhow!("invalid YAML: {e}"))?;
+    let v: Value =
+        serde_norway::from_str(&a.str("yaml")?).map_err(|e| anyhow!("invalid YAML: {e}"))?;
     Ok(heading("YAML → JSON") + &clip(&serde_json::to_string_pretty(&v)?, 30_000))
 }
 
@@ -676,20 +854,36 @@ fn json_to_yaml(_: &Ctx, a: &Args) -> Result<String> {
 // ── CSV ─────────────────────────────────────────────────────────────────────
 
 fn sniff_delimiter(s: &str) -> u8 {
-    let lines: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).take(10).collect();
-    [b',', b';', b'\t', b'|']
-        .into_iter()
+    let lines: Vec<&str> = s
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(10)
+        .collect();
+    *b",;\t|"
+        .iter()
         .max_by_key(|d| {
-            let counts: Vec<usize> = lines.iter().map(|l| l.bytes().filter(|b| b == d).count()).collect();
+            let counts: Vec<usize> = lines
+                .iter()
+                .map(|l| l.bytes().filter(|b| b == *d).count())
+                .collect();
             let first = counts.first().copied().unwrap_or(0);
             // Prefer a delimiter that appears consistently on every line.
-            if first > 0 && counts.iter().all(|c| *c == first) { first * 1000 } else { counts.iter().sum() }
+            if first > 0 && counts.iter().all(|c| *c == first) {
+                first * 1000
+            } else {
+                counts.iter().sum()
+            }
         })
         .unwrap()
 }
 
 pub fn read_csv(text: &str, header: bool) -> Result<(Vec<String>, Vec<Vec<String>>)> {
-    let mut r = csv::ReaderBuilder::new().delimiter(sniff_delimiter(text)).has_headers(false).flexible(true).trim(csv::Trim::All).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let mut r = csv::ReaderBuilder::new()
+        .delimiter(sniff_delimiter(text))
+        .has_headers(false)
+        .flexible(true)
+        .trim(csv::Trim::All)
+        .from_reader(text.trim_start_matches('\u{feff}').as_bytes());
     let mut rows: Vec<Vec<String>> = Vec::new();
     for rec in r.records() {
         let rec = rec.map_err(|e| anyhow!("CSV error: {e}"))?;
@@ -707,7 +901,16 @@ pub fn read_csv(text: &str, header: bool) -> Result<(Vec<String>, Vec<Vec<String
         for i in h.len()..width {
             h.push(format!("column_{}", i + 1));
         }
-        h.iter().enumerate().map(|(i, x)| if x.is_empty() { format!("column_{}", i + 1) } else { x.clone() }).collect()
+        h.iter()
+            .enumerate()
+            .map(|(i, x)| {
+                if x.is_empty() {
+                    format!("column_{}", i + 1)
+                } else {
+                    x.clone()
+                }
+            })
+            .collect()
     } else {
         (1..=width).map(|i| format!("column_{i}")).collect()
     };
@@ -746,13 +949,29 @@ fn csv_to_json(_: &Ctx, a: &Args) -> Result<String> {
         .iter()
         .map(|r| {
             if header {
-                Value::Object(h.iter().enumerate().map(|(i, k)| (k.clone(), r.get(i).map(|x| typed(x)).unwrap_or(Value::Null))).collect())
+                Value::Object(
+                    h.iter()
+                        .enumerate()
+                        .map(|(i, k)| {
+                            (k.clone(), r.get(i).map(|x| typed(x)).unwrap_or(Value::Null))
+                        })
+                        .collect(),
+                )
             } else {
                 Value::Array(r.iter().map(|x| typed(x)).collect())
             }
         })
         .collect();
-    Ok(clip(&format!("{}Rows: {}, columns: {}\n\n{}", heading("CSV → JSON"), rows.len(), h.len(), serde_json::to_string_pretty(&out)?), 30_000))
+    Ok(clip(
+        &format!(
+            "{}Rows: {}, columns: {}\n\n{}",
+            heading("CSV → JSON"),
+            rows.len(),
+            h.len(),
+            serde_json::to_string_pretty(&out)?
+        ),
+        30_000,
+    ))
 }
 
 fn cell(v: &Value) -> String {
@@ -767,7 +986,10 @@ fn json_to_csv(_: &Ctx, a: &Args) -> Result<String> {
     let v = parse_json(&a.str("json")?)?;
     let arr = match v {
         Value::Array(a) => a,
-        Value::Object(ref m) => m.values().find_map(|x| x.as_array().cloned()).ok_or_else(|| anyhow!("expected a JSON array (or an object containing one)"))?,
+        Value::Object(ref m) => m
+            .values()
+            .find_map(|x| x.as_array().cloned())
+            .ok_or_else(|| anyhow!("expected a JSON array (or an object containing one)"))?,
         _ => bail!("expected a JSON array"),
     };
     let mut w = csv::Writer::from_writer(Vec::new());
@@ -801,28 +1023,48 @@ fn json_to_csv(_: &Ctx, a: &Args) -> Result<String> {
         }
     }
     let out = String::from_utf8(w.into_inner()?)?;
-    Ok(clip(&format!("{}Rows: {}\n\n{out}", heading("JSON → CSV"), arr.len()), 30_000))
+    Ok(clip(
+        &format!("{}Rows: {}\n\n{out}", heading("JSON → CSV"), arr.len()),
+        30_000,
+    ))
 }
 
 fn csv_stats(_: &Ctx, a: &Args) -> Result<String> {
     let (h, rows) = read_csv(&a.str("csv")?, a.bool_or("hasHeader", true)?)?;
     let mut s = heading("CSV Profile") + &format!("Rows: {}  Columns: {}\n", rows.len(), h.len());
     for (i, name) in h.iter().enumerate() {
-        let vals: Vec<&str> = rows.iter().map(|r| r.get(i).map(|x| x.as_str()).unwrap_or("")).collect();
+        let vals: Vec<&str> = rows
+            .iter()
+            .map(|r| r.get(i).map(|x| x.as_str()).unwrap_or(""))
+            .collect();
         let present: Vec<&str> = vals.iter().copied().filter(|x| !x.is_empty()).collect();
-        let nums: Vec<f64> = present.iter().filter_map(|x| x.replace([',', '$', '%'], "").parse::<f64>().ok()).collect();
+        let nums: Vec<f64> = present
+            .iter()
+            .filter_map(|x| x.replace([',', '$', '%'], "").parse::<f64>().ok())
+            .collect();
         let mut uniq: Vec<&str> = present.clone();
         uniq.sort();
         uniq.dedup();
         let numeric = !present.is_empty() && nums.len() * 10 >= present.len() * 9;
-        s += &format!("\n{}. {name} — {}, {} empty, {} unique\n", i + 1, if numeric { "numeric" } else { "text" }, vals.len() - present.len(), uniq.len());
+        s += &format!(
+            "\n{}. {name} — {}, {} empty, {} unique\n",
+            i + 1,
+            if numeric { "numeric" } else { "text" },
+            vals.len() - present.len(),
+            uniq.len()
+        );
         if numeric && !nums.is_empty() {
             let mut sorted = nums.clone();
             sorted.sort_by(f64::total_cmp);
             let n = sorted.len();
             let mean = nums.iter().sum::<f64>() / n as f64;
-            let median = if n % 2 == 1 { sorted[n / 2] } else { (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0 };
-            let sd = (nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n.max(2) - 1) as f64).sqrt();
+            let median = if n % 2 == 1 {
+                sorted[n / 2]
+            } else {
+                (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+            };
+            let sd = (nums.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n.max(2) - 1) as f64)
+                .sqrt();
             s += &format!(
                 "   min {}  max {}  mean {}  median {}  std {}  sum {}\n",
                 crate::tools::fmt_num(sorted[0]),
@@ -839,7 +1081,14 @@ fn csv_stats(_: &Ctx, a: &Args) -> Result<String> {
             }
             let mut top: Vec<_> = freq.into_iter().collect();
             top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-            s += &format!("   top: {}\n", top.iter().take(5).map(|(v, c)| format!("{} ({c})", clip(v, 40))).collect::<Vec<_>>().join(", "));
+            s += &format!(
+                "   top: {}\n",
+                top.iter()
+                    .take(5)
+                    .map(|(v, c)| format!("{} ({c})", clip(v, 40)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
         }
     }
     Ok(s.trim_end().to_string())
@@ -855,36 +1104,85 @@ mod tests {
 
     #[test]
     fn regex_tools() {
-        let t = run(regex_test, json!({"pattern": r"(?<y>\d{4})-(\d\d)", "input": "on 2024-05 and 2025-12"}));
-        assert!(t.contains("Matches: 2") && t.contains("group 'y': \"2024\""), "{t}");
-        assert!(run(regex_test, json!({"pattern": r"(?<=\$)\d+", "input": "cost $42"})).contains("\"42\""));
-        assert!(run(regex_replace, json!({"pattern": r"(\w+)@(\w+)", "replacement": "$2 at $1", "input": "bob@home"})).contains("home at bob"));
+        let t = run(
+            regex_test,
+            json!({"pattern": r"(?<y>\d{4})-(\d\d)", "input": "on 2024-05 and 2025-12"}),
+        );
+        assert!(
+            t.contains("Matches: 2") && t.contains("group 'y': \"2024\""),
+            "{t}"
+        );
+        assert!(
+            run(
+                regex_test,
+                json!({"pattern": r"(?<=\$)\d+", "input": "cost $42"})
+            )
+            .contains("\"42\"")
+        );
+        assert!(
+            run(
+                regex_replace,
+                json!({"pattern": r"(\w+)@(\w+)", "replacement": "$2 at $1", "input": "bob@home"})
+            )
+            .contains("home at bob")
+        );
         let e = run(regex_explain, json!({"pattern": r"^\d{3}-[A-Z]+(?:x)?$"}));
-        assert!(e.contains("exactly 3 times") && e.contains("one or more times") && e.contains("non-capturing"), "{e}");
+        assert!(
+            e.contains("exactly 3 times")
+                && e.contains("one or more times")
+                && e.contains("non-capturing"),
+            "{e}"
+        );
     }
 
     #[test]
     fn json_tools() {
         let doc = r#"{"users":[{"name":"a","email":"a@x"},{"name":"b","email":"b@x"}],"n":1}"#;
-        assert!(run(json_query, json!({"json": doc, "path": "users[*].email"})).contains("\"b@x\""));
+        assert!(
+            run(json_query, json!({"json": doc, "path": "users[*].email"})).contains("\"b@x\"")
+        );
         assert!(run(json_query, json!({"json": doc, "path": "users[-1].name"})).contains("\"b\""));
-        let d = run(json_diff, json!({"json1": r#"{"a":1,"b":[1,2]}"#, "json2": r#"{"a":2,"b":[1],"c":true}"#}));
-        assert!(d.contains("~ a: 1 → 2") && d.contains("- b[1]: 2") && d.contains("+ c: true"), "{d}");
+        let d = run(
+            json_diff,
+            json!({"json1": r#"{"a":1,"b":[1,2]}"#, "json2": r#"{"a":2,"b":[1],"c":true}"#}),
+        );
+        assert!(
+            d.contains("~ a: 1 → 2") && d.contains("- b[1]: 2") && d.contains("+ c: true"),
+            "{d}"
+        );
         let f = run(json_transform, json!({"json": doc, "operation": "flatten"}));
         assert!(f.contains("\"users[1].email\": \"b@x\""), "{f}");
         let flat = r#"{"a.b[0].c": 1, "a.b[1].c": 2, "x": "y"}"#;
-        assert!(run(json_transform, json!({"json": flat, "operation": "unflatten"})).replace([' ', '\n'], "").contains(r#""b":[{"c":1},{"c":2}]"#));
+        assert!(
+            run(
+                json_transform,
+                json!({"json": flat, "operation": "unflatten"})
+            )
+            .replace([' ', '\n'], "")
+            .contains(r#""b":[{"c":1},{"c":2}]"#)
+        );
         assert!(run(yaml_to_json, json!({"yaml": "a: 1\nb:\n  - x\n  - y\n"})).contains("\"x\""));
         assert!(run(json_to_yaml, json!({"json": r#"{"a":[1,2]}"#})).contains("- 1"));
-        assert!(parse_json("{\"a\": 1,}").unwrap_err().to_string().contains("line 1"));
+        assert!(
+            parse_json("{\"a\": 1,}")
+                .unwrap_err()
+                .to_string()
+                .contains("line 1")
+        );
     }
 
     #[test]
     fn csv_tools() {
         let csv = "name;age;zip\nAnn;30;02134\n\"Lee; Jr\";41;90210\n";
         let j = run(csv_to_json, json!({"csv": csv}));
-        assert!(j.contains("\"age\": 30") && j.contains("\"zip\": \"02134\"") && j.contains("Lee; Jr"), "{j}");
-        let c = run(json_to_csv, json!({"json": r#"[{"a":1,"b":{"c":"x,y"}},{"a":2,"d":true}]"#}));
+        assert!(
+            j.contains("\"age\": 30") && j.contains("\"zip\": \"02134\"") && j.contains("Lee; Jr"),
+            "{j}"
+        );
+        let c = run(
+            json_to_csv,
+            json!({"json": r#"[{"a":1,"b":{"c":"x,y"}},{"a":2,"d":true}]"#}),
+        );
         assert!(c.contains("a,b.c,d") && c.contains("1,\"x,y\","), "{c}");
         let s = run(csv_stats, json!({"csv": "x,y\n1,a\n2,a\n3,b\n"}));
         assert!(s.contains("mean 2") && s.contains("a (2)"), "{s}");

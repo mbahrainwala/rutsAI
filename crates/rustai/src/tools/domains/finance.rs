@@ -17,8 +17,16 @@ pub fn tools() -> Vec<Tool> {
                 req("principal", Ty::Num, "starting amount"),
                 req("annual_rate", Ty::Num, "annual rate in percent (5 = 5%)"),
                 req("years", Ty::Num, "duration in years"),
-                opt("compounding_per_year", Ty::Int, "compounding periods per year (default 12; 365 daily, 1 yearly)"),
-                opt("monthly_contribution", Ty::Num, "amount added each month (default 0)"),
+                opt(
+                    "compounding_per_year",
+                    Ty::Int,
+                    "compounding periods per year (default 12; 365 daily, 1 yearly)",
+                ),
+                opt(
+                    "monthly_contribution",
+                    Ty::Num,
+                    "amount added each month (default 0)",
+                ),
             ],
             access: Access::Pure,
             run: compound,
@@ -72,7 +80,11 @@ pub fn tools() -> Vec<Tool> {
                 req("asset_cost", Ty::Num, "original cost"),
                 req("salvage_value", Ty::Num, "value at end of life"),
                 req("useful_life_years", Ty::Int, "useful life in years"),
-                req("method", Ty::Str, "method").one_of(&["straight_line", "declining_balance", "sum_of_years"]),
+                req("method", Ty::Str, "method").one_of(&[
+                    "straight_line",
+                    "declining_balance",
+                    "sum_of_years",
+                ]),
             ],
             access: Access::Pure,
             run: depreciation,
@@ -88,7 +100,11 @@ pub fn tools() -> Vec<Tool> {
                 req("current_savings", Ty::Num, "savings today"),
                 req("monthly_contribution", Ty::Num, "monthly contribution"),
                 req("annual_return_rate", Ty::Num, "expected return in percent"),
-                opt("inflation_rate", Ty::Num, "inflation in percent (default 2.5)"),
+                opt(
+                    "inflation_rate",
+                    Ty::Num,
+                    "inflation in percent (default 2.5)",
+                ),
             ],
             access: Access::Pure,
             run: retirement,
@@ -102,7 +118,11 @@ pub fn tools() -> Vec<Tool> {
                 req("amount", Ty::Num, "amount to convert"),
                 req("from_currency", Ty::Str, "ISO code, e.g. USD"),
                 req("to_currency", Ty::Str, "ISO code, e.g. EUR"),
-                opt("exchange_rate", Ty::Num, "1 from = X to (omit for a live rate)"),
+                opt(
+                    "exchange_rate",
+                    Ty::Num,
+                    "1 from = X to (omit for a live rate)",
+                ),
             ],
             access: Access::Pure,
             run: currency,
@@ -161,13 +181,22 @@ fn compound(_: &Ctx, a: &Args) -> Result<String> {
         );
     let mut prev = p;
     let whole = years.ceil() as i64;
-    let rows: Vec<i64> = if whole <= 40 { (1..=whole).collect() } else { (1..=whole).filter(|y| y % 5 == 0 || *y == whole).collect() };
+    let rows: Vec<i64> = if whole <= 40 {
+        (1..=whole).collect()
+    } else {
+        (1..=whole).filter(|y| y % 5 == 0 || *y == whole).collect()
+    };
     let mut last_y = 0.0;
     for y in rows {
         let t = (y as f64).min(years);
         let b = balance(t);
         let added = pmt * ((t * 12.0).round() - (last_y * 12.0f64).round());
-        s += &format!("{:<6} {:>18} {:>16}\n", y, money(b), money(b - prev - added));
+        s += &format!(
+            "{:<6} {:>18} {:>16}\n",
+            y,
+            money(b),
+            money(b - prev - added)
+        );
         prev = b;
         last_y = t;
     }
@@ -175,7 +204,11 @@ fn compound(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn payment(principal: f64, i: f64, n: f64) -> f64 {
-    if i == 0.0 { principal / n } else { principal * i / (1.0 - (1.0 + i).powf(-n)) }
+    if i == 0.0 {
+        principal / n
+    } else {
+        principal * i / (1.0 - (1.0 + i).powf(-n))
+    }
 }
 
 fn loan(_: &Ctx, a: &Args) -> Result<String> {
@@ -210,26 +243,52 @@ fn loan(_: &Ctx, a: &Args) -> Result<String> {
             pct(rate),
             fmt_sig(years, 4),
             n,
-            if extra > 0.0 { format!("  Extra payment:   {}/month\n", money(extra)) } else { String::new() },
+            if extra > 0.0 {
+                format!("  Extra payment:   {}/month\n", money(extra))
+            } else {
+                String::new()
+            },
             money(pay),
-            if extra > 0.0 { format!("  With extra:      {}\n", money(pay + extra)) } else { String::new() },
+            if extra > 0.0 {
+                format!("  With extra:      {}\n", money(pay + extra))
+            } else {
+                String::new()
+            },
             money(total),
             money(interest),
             months,
             months as f64 / 12.0
         );
     if extra > 0.0 {
-        s += &format!("  Saved:           {} months and {} interest\n", n as u32 - months.min(n as u32), money(base_interest - interest));
+        s += &format!(
+            "  Saved:           {} months and {} interest\n",
+            n as u32 - months.min(n as u32),
+            money(base_interest - interest)
+        );
     }
-    s += &format!("\nFIRST 12 MONTHS\n{:<6} {:>14} {:>14} {:>16}\n", "Month", "Principal", "Interest", "Balance");
+    s += &format!(
+        "\nFIRST 12 MONTHS\n{:<6} {:>14} {:>14} {:>16}\n",
+        "Month", "Principal", "Interest", "Balance"
+    );
     for (m, pr, int, b) in sched {
-        s += &format!("{:<6} {:>14} {:>14} {:>16}\n", m, money(pr), money(int), money(b));
+        s += &format!(
+            "{:<6} {:>14} {:>14} {:>16}\n",
+            m,
+            money(pr),
+            money(int),
+            money(b)
+        );
     }
     Ok(s.trim_end().to_string())
 }
 
 fn npv(rate: f64, initial: f64, flows: &[f64]) -> f64 {
-    -initial + flows.iter().enumerate().map(|(t, cf)| cf / (1.0 + rate).powi(t as i32 + 1)).sum::<f64>()
+    -initial
+        + flows
+            .iter()
+            .enumerate()
+            .map(|(t, cf)| cf / (1.0 + rate).powi(t as i32 + 1))
+            .sum::<f64>()
 }
 
 /// IRR: scan for a sign change, then bisect.
@@ -279,16 +338,34 @@ fn investment(_: &Ctx, a: &Args) -> Result<String> {
             payback = Some(t as f64 + (init - prev) / cf);
         }
     }
-    let mut s = heading("Investment Analysis") + &format!("  Initial investment: {}\n  Discount rate:      {}\n  Cash flows:\n", money(init), pct(rate));
+    let mut s = heading("Investment Analysis")
+        + &format!(
+            "  Initial investment: {}\n  Discount rate:      {}\n  Cash flows:\n",
+            money(init),
+            pct(rate)
+        );
     for (i, cf) in flows.iter().enumerate() {
-        s += &format!("    Year {}: {}  (PV {})\n", i + 1, money(*cf), money(cf / (1.0 + r).powi(i as i32 + 1)));
+        s += &format!(
+            "    Year {}: {}  (PV {})\n",
+            i + 1,
+            money(*cf),
+            money(cf / (1.0 + r).powi(i as i32 + 1))
+        );
     }
     s += &format!(
         "\nRESULTS\n  NPV: {} → {}\n  IRR: {}\n  Payback period: {}\n  Profitability index: {} → {}",
         money(v),
-        if v >= 0.0 { "accept (NPV ≥ 0)" } else { "reject (NPV < 0)" },
-        irr(init, &flows).map(|x| pct(x * 100.0)).unwrap_or_else(|| "none (cash flows never recover the cost)".into()),
-        payback.map(|p| format!("{p:.2} years")).unwrap_or_else(|| "not recovered".into()),
+        if v >= 0.0 {
+            "accept (NPV ≥ 0)"
+        } else {
+            "reject (NPV < 0)"
+        },
+        irr(init, &flows)
+            .map(|x| pct(x * 100.0))
+            .unwrap_or_else(|| "none (cash flows never recover the cost)".into()),
+        payback
+            .map(|p| format!("{p:.2} years"))
+            .unwrap_or_else(|| "not recovered".into()),
         fmt_sig(pv / init, 5),
         if pv / init >= 1.0 { "accept" } else { "reject" }
     );
@@ -304,7 +381,10 @@ fn break_even(_: &Ctx, a: &Args) -> Result<String> {
     }
     let cm = price - var;
     if cm <= 0.0 {
-        bail!("price must exceed variable cost per unit (margin is {})", money(cm));
+        bail!(
+            "price must exceed variable cost per unit (margin is {})",
+            money(cm)
+        );
     }
     let units = fixed / cm;
     let mut s = heading("Break-Even Analysis")
@@ -329,7 +409,13 @@ fn break_even(_: &Ctx, a: &Args) -> Result<String> {
         if u <= 0.0 {
             continue;
         }
-        s += &format!("{:>12} {:>16} {:>16} {:>16}\n", grouped(u, 0), money(u * price), money(fixed + u * var), money(u * price - fixed - u * var));
+        s += &format!(
+            "{:>12} {:>16} {:>16} {:>16}\n",
+            grouped(u, 0),
+            money(u * price),
+            money(fixed + u * var),
+            money(u * price - fixed - u * var)
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -338,7 +424,11 @@ fn depreciation(_: &Ctx, a: &Args) -> Result<String> {
     let cost = a.f64("asset_cost")?;
     let salvage = a.f64("salvage_value")?;
     let life = a.i64("useful_life_years")?;
-    let m = a.str("method")?.trim().to_lowercase().replace([' ', '-'], "_");
+    let m = a
+        .str("method")?
+        .trim()
+        .to_lowercase()
+        .replace([' ', '-'], "_");
     if cost <= 0.0 || salvage < 0.0 || salvage >= cost || !(1..=100).contains(&life) {
         bail!("need cost > salvage ≥ 0 and 1–100 years");
     }
@@ -365,17 +455,34 @@ fn depreciation(_: &Ctx, a: &Args) -> Result<String> {
         }
         "sum_of_years" | "syd" | "sum_of_years_digits" => {
             let syd = (life * (life + 1) / 2) as f64;
-            rows = (1..=life).map(|y| (y, base * (life - y + 1) as f64 / syd)).collect();
+            rows = (1..=life)
+                .map(|y| (y, base * (life - y + 1) as f64 / syd))
+                .collect();
             "Sum-of-Years-Digits"
         }
         _ => bail!("unknown method; use straight_line, declining_balance, sum_of_years"),
     };
     let mut s = heading(&format!("Depreciation — {title}"))
-        + &format!("  Cost: {}, salvage: {}, life: {life} years, depreciable base: {}\n\n{:<6} {:>16} {:>16} {:>16}\n", money(cost), money(salvage), money(base), "Year", "Depreciation", "Accumulated", "Book value");
+        + &format!(
+            "  Cost: {}, salvage: {}, life: {life} years, depreciable base: {}\n\n{:<6} {:>16} {:>16} {:>16}\n",
+            money(cost),
+            money(salvage),
+            money(base),
+            "Year",
+            "Depreciation",
+            "Accumulated",
+            "Book value"
+        );
     let mut acc = 0.0;
     for (y, d) in rows {
         acc += d;
-        s += &format!("{:<6} {:>16} {:>16} {:>16}\n", y, money(d), money(acc), money(cost - acc));
+        s += &format!(
+            "{:<6} {:>16} {:>16} {:>16}\n",
+            y,
+            money(d),
+            money(acc),
+            money(cost - acc)
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -393,7 +500,12 @@ fn retirement(_: &Ctx, a: &Args) -> Result<String> {
     let i = rate / 100.0 / 12.0;
     let fv = |years: i64| -> f64 {
         let m = (years * 12) as f64;
-        sav * (1.0 + i).powf(m) + if i == 0.0 { pmt * m } else { pmt * ((1.0 + i).powf(m) - 1.0) / i }
+        sav * (1.0 + i).powf(m)
+            + if i == 0.0 {
+                pmt * m
+            } else {
+                pmt * ((1.0 + i).powf(m) - 1.0) / i
+            }
     };
     let real = |x: f64, years: i64| x / (1.0 + infl / 100.0).powi(years as i32);
     let yrs = ret - age;
@@ -423,7 +535,12 @@ fn retirement(_: &Ctx, a: &Args) -> Result<String> {
         ys.push(yrs);
     }
     for y in ys {
-        s += &format!("{:<6} {:>18} {:>18}\n", age + y, money(fv(y)), money(real(fv(y), y)));
+        s += &format!(
+            "{:<6} {:>18} {:>18}\n",
+            age + y,
+            money(fv(y)),
+            money(real(fv(y), y))
+        );
     }
     s += "\nProjections assume constant returns; real markets vary.";
     Ok(s)
@@ -447,9 +564,20 @@ fn currency(ctx: &Ctx, a: &Args) -> Result<String> {
                 bail!("no exchange_rate given and network tools are disabled; pass exchange_rate");
             }
             let url = format!("https://api.frankfurter.dev/v1/latest?base={from}&symbols={to}");
-            let j = ctx.http.get_json(&url).map_err(|e| anyhow!("could not fetch a live rate ({e}); pass exchange_rate"))?;
-            let r = j["rates"][&to].as_f64().ok_or_else(|| anyhow!("no ECB rate for {from}→{to}; pass exchange_rate"))?;
-            (r, format!("ECB reference rate for {} (via frankfurter.dev)", j["date"].as_str().unwrap_or("today")))
+            let j = ctx
+                .http
+                .get_json(&url)
+                .map_err(|e| anyhow!("could not fetch a live rate ({e}); pass exchange_rate"))?;
+            let r = j["rates"][&to]
+                .as_f64()
+                .ok_or_else(|| anyhow!("no ECB rate for {from}→{to}; pass exchange_rate"))?;
+            (
+                r,
+                format!(
+                    "ECB reference rate for {} (via frankfurter.dev)",
+                    j["date"].as_str().unwrap_or("today")
+                ),
+            )
         }
     };
     let mut s = heading("Currency Conversion")
@@ -480,12 +608,24 @@ mod tests {
     #[test]
     fn finance() {
         assert!(run(compound, json!({"principal": 10000, "annual_rate": 5, "years": 10, "compounding_per_year": 1})).contains("Final balance:        $16,288.95"));
-        let l = run(loan, json!({"principal": 200000, "annual_rate": 6, "term_years": 30}));
+        let l = run(
+            loan,
+            json!({"principal": 200000, "annual_rate": 6, "term_years": 30}),
+        );
         assert!(l.contains("Monthly payment: $1,199.10"), "{l}");
-        let i = run(investment, json!({"initial_investment": 1000, "cash_flows": "500, 500, 500", "discount_rate": 10}));
-        assert!(i.contains("IRR: 23.375") && i.contains("NPV: $243.43"), "{i}");
+        let i = run(
+            investment,
+            json!({"initial_investment": 1000, "cash_flows": "500, 500, 500", "discount_rate": 10}),
+        );
+        assert!(
+            i.contains("IRR: 23.375") && i.contains("NPV: $243.43"),
+            "{i}"
+        );
         assert!(run(break_even, json!({"fixed_costs": 50000, "variable_cost_per_unit": 25, "selling_price_per_unit": 75})).contains("Break-even units:    1,000.00"));
-        let d = run(depreciation, json!({"asset_cost": 10000, "salvage_value": 1000, "useful_life_years": 5, "method": "declining_balance"}));
+        let d = run(
+            depreciation,
+            json!({"asset_cost": 10000, "salvage_value": 1000, "useful_life_years": 5, "method": "declining_balance"}),
+        );
         assert!(d.contains("$9,000.00") && d.contains("$1,000.00"), "{d}");
         assert!(run(currency, json!({"amount": 100, "from_currency": "usd", "to_currency": "eur", "exchange_rate": 0.9})).contains("100.00 USD = 90.00 EUR"));
     }

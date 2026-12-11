@@ -20,7 +20,10 @@ use crate::app::App;
 /// Tool permissions for a request from `peer`: this machine's files only for local requests,
 /// unless `tools.remote_file_access` is set.
 pub fn scope_for(app: &App, peer: SocketAddr) -> crate::tools::Scope {
-    crate::tools::Scope { files: peer.ip().is_loopback() || app.config.tools.remote_file_access, extra_read: Vec::new() }
+    crate::tools::Scope {
+        files: peer.ip().is_loopback() || app.config.tools.remote_file_access,
+        extra_read: Vec::new(),
+    }
 }
 
 pub async fn serve(app: App, host: &str, port: u16) -> Result<()> {
@@ -57,30 +60,45 @@ pub async fn serve(app: App, host: &str, port: u16) -> Result<()> {
     if app_tools_on {
         println!("  Tools:       on ({})", tools_desc);
     }
-    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     Ok(())
 }
 
 /// Rejects /v1 and /api requests without the configured API key (`Authorization: Bearer <key>`
 /// or `X-API-Key: <key>`). No key configured = open access.
-async fn require_key(State(app): State<App>, headers: HeaderMap, req: Request, next: Next) -> Response {
+async fn require_key(
+    State(app): State<App>,
+    headers: HeaderMap,
+    req: Request,
+    next: Next,
+) -> Response {
     let Some(expected) = app.config.server.effective_api_key() else {
         return next.run(req).await;
     };
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        })
         .or_else(|| headers.get("x-api-key").and_then(|v| v.to_str().ok()))
         .unwrap_or("");
     if constant_time_eq(given.trim().as_bytes(), expected.as_bytes()) {
         next.run(req).await
     } else {
-        ApiError(StatusCode::UNAUTHORIZED, "missing or invalid API key".into()).into_response()
+        ApiError(
+            StatusCode::UNAUTHORIZED,
+            "missing or invalid API key".into(),
+        )
+        .into_response()
     }
 }
 

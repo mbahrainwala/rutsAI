@@ -14,7 +14,11 @@ fn prepare(img: &DynamicImage) -> DynamicImage {
     let (w, h) = (img.width(), img.height());
     let long = w.max(h);
     if long > 4000 {
-        img.resize(w * 4000 / long, h * 4000 / long, image::imageops::FilterType::Triangle)
+        img.resize(
+            w * 4000 / long,
+            h * 4000 / long,
+            image::imageops::FilterType::Triangle,
+        )
     } else if long < 800 && long > 0 {
         // Small text recognizes better when upscaled.
         let f = 1600 / long;
@@ -26,7 +30,11 @@ fn prepare(img: &DynamicImage) -> DynamicImage {
 
 /// Name of the engine, for messages.
 pub fn engine_name() -> &'static str {
-    if cfg!(windows) { "Windows OCR" } else { "Tesseract" }
+    if cfg!(windows) {
+        "Windows OCR"
+    } else {
+        "Tesseract"
+    }
 }
 
 #[cfg(windows)]
@@ -47,19 +55,28 @@ fn platform(img: &DynamicImage) -> Result<String> {
     let max = OcrEngine::MaxImageDimension().unwrap_or(10_000);
     let img = if img.width() > max || img.height() > max {
         let s = max as f64 / img.width().max(img.height()) as f64;
-        img.resize((img.width() as f64 * s) as u32, (img.height() as f64 * s) as u32, image::imageops::FilterType::Triangle)
+        img.resize(
+            (img.width() as f64 * s) as u32,
+            (img.height() as f64 * s) as u32,
+            image::imageops::FilterType::Triangle,
+        )
     } else {
         img.clone()
     };
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let mut bgra = rgba.into_raw();
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
         px[3] = 255;
     }
     let run = || -> windows::core::Result<String> {
-        let bmp = SoftwareBitmap::CreateWithAlpha(BitmapPixelFormat::Bgra8, w as i32, h as i32, BitmapAlphaMode::Premultiplied)?;
+        let bmp = SoftwareBitmap::CreateWithAlpha(
+            BitmapPixelFormat::Bgra8,
+            w as i32,
+            h as i32,
+            BitmapAlphaMode::Premultiplied,
+        )?;
         let writer = DataWriter::new()?;
         writer.WriteBytes(&bgra)?;
         bmp.CopyFromBuffer(&writer.DetachBuffer()?)?;
@@ -82,11 +99,19 @@ fn platform(img: &DynamicImage) -> Result<String> {
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("page.png");
     img.save(&file)?;
-    let out = Command::new("tesseract").arg(&file).arg("stdout").arg("--psm").arg("3").output();
+    let out = Command::new("tesseract")
+        .arg(&file)
+        .arg("stdout")
+        .arg("--psm")
+        .arg("3")
+        .output();
     let _ = std::fs::remove_dir_all(&dir);
     match out {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
-        Ok(o) => bail!("tesseract failed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Ok(o) => bail!(
+            "tesseract failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ),
         Err(_) => bail!(
             "OCR needs Tesseract, which is not installed. Install it with `brew install tesseract` (macOS) or `sudo apt install tesseract-ocr` (Debian/Ubuntu), then try again"
         ),

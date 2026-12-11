@@ -182,6 +182,12 @@ function setBusy(busy) {
 async function stream(body) {
   const conv = await ensureConversation();
   const el = renderMessage("assistant", "");
+  // Tool activity goes above the answer text, which streams into its own box.
+  const toolsBox = document.createElement("div");
+  toolsBox.className = "tools";
+  const body = document.createElement("div");
+  el.append(toolsBox, body);
+  const toolRows = {};
   let text = "";
   setBusy(true);
   $("status").textContent = "Thinking on NPU…";
@@ -212,8 +218,29 @@ async function stream(body) {
         const ev = JSON.parse(data);
         if (ev.type === "token") {
           text += ev.text;
-          setContent(el, "assistant", text);
+          setContent(body, "assistant", text);
           scrollDown();
+        } else if (ev.type === "tool_call") {
+          const row = document.createElement("details");
+          row.className = "tool running";
+          const args = Object.entries(ev.arguments || {})
+            .map(([k, v]) => `${k}=${String(typeof v === "string" ? v : JSON.stringify(v)).slice(0, 60)}`)
+            .join(", ");
+          row.innerHTML = `<summary><span class="icon">⚙</span> <b>${escapeHtml(ev.name)}</b>(${escapeHtml(args)})</summary>`;
+          toolsBox.appendChild(row);
+          toolRows[ev.id] = row;
+          $("status").textContent = `Running ${ev.name}…`;
+          scrollDown();
+        } else if (ev.type === "tool_result") {
+          const row = toolRows[ev.id];
+          if (row) {
+            row.className = `tool ${ev.ok ? "ok" : "failed"}`;
+            row.querySelector(".icon").textContent = ev.ok ? "✓" : "✗";
+            const pre = document.createElement("pre");
+            pre.textContent = ev.output;
+            row.appendChild(pre);
+          }
+          $("status").textContent = "Thinking…";
         } else if (ev.type === "status") {
           $("status").textContent = ev.text;
         } else if (ev.type === "error") {

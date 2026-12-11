@@ -17,7 +17,11 @@ pub fn tools() -> Vec<Tool> {
             group: "text",
             description: "Line-by-line diff of two texts in unified format (+ added, - removed) with change counts.",
             keywords: "text diff compare difference two versions changes lines",
-            params: vec![req("text1", Ty::Str, "original"), req("text2", Ty::Str, "modified"), opt("context", Ty::Int, "unchanged lines of context (default 2)")],
+            params: vec![
+                req("text1", Ty::Str, "original"),
+                req("text2", Ty::Str, "modified"),
+                opt("context", Ty::Int, "unchanged lines of context (default 2)"),
+            ],
             access: Access::Pure,
             run: text_diff,
         },
@@ -38,8 +42,24 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("text", Ty::Str, "the text"),
                 req("operation", Ty::Str, "operation").one_of(&[
-                    "camel", "snake", "pascal", "kebab", "upper_snake", "title", "sentence", "upper", "lower", "slug", "sort", "sort_reverse", "unique", "reverse_lines", "number_lines",
-                    "trim_lines", "remove_blank", "reverse",
+                    "camel",
+                    "snake",
+                    "pascal",
+                    "kebab",
+                    "upper_snake",
+                    "title",
+                    "sentence",
+                    "upper",
+                    "lower",
+                    "slug",
+                    "sort",
+                    "sort_reverse",
+                    "unique",
+                    "reverse_lines",
+                    "number_lines",
+                    "trim_lines",
+                    "remove_blank",
+                    "reverse",
                 ]),
             ],
             access: Access::Pure,
@@ -68,7 +88,10 @@ pub fn tools() -> Vec<Tool> {
             group: "markdown",
             description: "Extract fenced code blocks from Markdown, optionally only one language.",
             keywords: "extract code blocks markdown fenced snippet language",
-            params: vec![req("markdown", Ty::Str, "Markdown text"), opt("language", Ty::Str, "only this language, e.g. python")],
+            params: vec![
+                req("markdown", Ty::Str, "Markdown text"),
+                opt("language", Ty::Str, "only this language, e.g. python"),
+            ],
             access: Access::Pure,
             run: extract_code,
         },
@@ -81,14 +104,23 @@ pub fn tools() -> Vec<Tool> {
 fn line_diff<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
     // Trim the common prefix/suffix first so the DP table stays small.
     let pre = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let suf = a[pre..]
+        .iter()
+        .rev()
+        .zip(b[pre..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
     let (x, y) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
     let (n, m) = (x.len(), y.len());
     let mut dp = vec![0u32; (n + 1) * (m + 1)];
     let w = m + 1;
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            dp[i * w + j] = if x[i] == y[j] { dp[(i + 1) * w + j + 1] + 1 } else { dp[(i + 1) * w + j].max(dp[i * w + j + 1]) };
+            dp[i * w + j] = if x[i] == y[j] {
+                dp[(i + 1) * w + j + 1] + 1
+            } else {
+                dp[(i + 1) * w + j].max(dp[i * w + j + 1])
+            };
         }
     }
     let mut out: Vec<(char, &str)> = a[..pre].iter().map(|l| (' ', *l)).collect();
@@ -126,14 +158,28 @@ fn text_diff(_: &Ctx, a: &Args) -> Result<String> {
         return Ok(heading("Text Diff") + "The texts are identical.");
     }
     // Hunks with context.
-    let changed: Vec<usize> = ops.iter().enumerate().filter(|(_, o)| o.0 != ' ').map(|(i, _)| i).collect();
+    let changed: Vec<usize> = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.0 != ' ')
+        .map(|(i, _)| i)
+        .collect();
     let mut keep = vec![false; ops.len()];
     for &c in &changed {
-        for k in c.saturating_sub(ctx)..(c + ctx + 1).min(ops.len()) {
-            keep[k] = true;
+        for k in keep
+            .iter_mut()
+            .take((c + ctx + 1).min(ops.len()))
+            .skip(c.saturating_sub(ctx))
+        {
+            *k = true;
         }
     }
-    let mut s = heading("Text Diff") + &format!("{added} line(s) added, {removed} removed ({} → {} lines)\n", l1.len(), l2.len());
+    let mut s = heading("Text Diff")
+        + &format!(
+            "{added} line(s) added, {removed} removed ({} → {} lines)\n",
+            l1.len(),
+            l2.len()
+        );
     let (mut ln1, mut ln2) = (1, 1);
     let mut last_kept = true;
     let mut shown = 0;
@@ -187,16 +233,27 @@ fn syllables(w: &str) -> usize {
 }
 
 const STOP: &[&str] = &[
-    "the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "with", "is", "are", "was", "were", "be", "been", "it", "its", "this", "that", "as", "by", "from", "i", "you", "he",
-    "she", "we", "they", "not", "have", "has", "had", "do", "does", "did", "so", "if", "then", "than", "there", "their", "them", "his", "her", "my", "your", "our", "will", "would", "can", "could",
-    "which", "who", "what", "when", "where", "how", "all", "any", "some", "no", "into", "about", "also", "more", "just",
+    "the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "with", "is", "are",
+    "was", "were", "be", "been", "it", "its", "this", "that", "as", "by", "from", "i", "you", "he",
+    "she", "we", "they", "not", "have", "has", "had", "do", "does", "did", "so", "if", "then",
+    "than", "there", "their", "them", "his", "her", "my", "your", "our", "will", "would", "can",
+    "could", "which", "who", "what", "when", "where", "how", "all", "any", "some", "no", "into",
+    "about", "also", "more", "just",
 ];
 
 fn text_analyze(_: &Ctx, a: &Args) -> Result<String> {
     let t = a.str("text")?;
-    let words: Vec<String> = t.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-')).map(|w| w.trim_matches(['\'', '-']).to_string()).filter(|w| !w.is_empty()).collect();
+    let words: Vec<String> = t
+        .split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+        .map(|w| w.trim_matches(['\'', '-']).to_string())
+        .filter(|w| !w.is_empty())
+        .collect();
     let nw = words.len();
-    let sentences = t.split(['.', '!', '?']).filter(|s| s.chars().any(char::is_alphanumeric)).count().max(if nw > 0 { 1 } else { 0 });
+    let sentences = t
+        .split(['.', '!', '?'])
+        .filter(|s| s.chars().any(char::is_alphanumeric))
+        .count()
+        .max(if nw > 0 { 1 } else { 0 });
     let paragraphs = t.split("\n\n").filter(|p| !p.trim().is_empty()).count();
     let chars = t.chars().count();
     let no_ws = t.chars().filter(|c| !c.is_whitespace()).count();
@@ -204,11 +261,18 @@ fn text_analyze(_: &Ctx, a: &Args) -> Result<String> {
     let mut freq: HashMap<String, usize> = HashMap::new();
     for w in &words {
         let l = w.to_lowercase();
-        if l.chars().count() > 2 && !STOP.contains(&l.as_str()) && !l.chars().all(|c| c.is_ascii_digit()) {
+        if l.chars().count() > 2
+            && !STOP.contains(&l.as_str())
+            && !l.chars().all(|c| c.is_ascii_digit())
+        {
             *freq.entry(l).or_default() += 1;
         }
     }
-    let unique = words.iter().map(|w| w.to_lowercase()).collect::<std::collections::HashSet<_>>().len();
+    let unique = words
+        .iter()
+        .map(|w| w.to_lowercase())
+        .collect::<std::collections::HashSet<_>>()
+        .len();
     let mut top: Vec<_> = freq.into_iter().collect();
     top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut s = heading("Text Analysis")
@@ -238,7 +302,14 @@ fn text_analyze(_: &Ctx, a: &Args) -> Result<String> {
         );
     }
     if !top.is_empty() {
-        s += &format!("\nTop words: {}", top.iter().take(10).map(|(w, c)| format!("{w} ({c})")).collect::<Vec<_>>().join(", "));
+        s += &format!(
+            "\nTop words: {}",
+            top.iter()
+                .take(10)
+                .map(|(w, c)| format!("{w} ({c})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -258,7 +329,12 @@ fn words(s: &str) -> Vec<String> {
         let prev = i.checked_sub(1).map(|p| ch[p]);
         let next = ch.get(i + 1).copied();
         let boundary = match prev {
-            Some(p) if p.is_alphanumeric() => (p.is_lowercase() && c.is_uppercase()) || (p.is_uppercase() && c.is_uppercase() && next.is_some_and(|n| n.is_lowercase())),
+            Some(p) if p.is_alphanumeric() => {
+                (p.is_lowercase() && c.is_uppercase())
+                    || (p.is_uppercase()
+                        && c.is_uppercase()
+                        && next.is_some_and(|n| n.is_lowercase()))
+            }
             _ => false,
         };
         if boundary && !cur.is_empty() {
@@ -274,28 +350,79 @@ fn words(s: &str) -> Vec<String> {
 
 fn cap(w: &str) -> String {
     let mut c = w.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default()
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase())
+        .unwrap_or_default()
 }
 
 fn text_transform(_: &Ctx, a: &Args) -> Result<String> {
     let t = a.str("text")?;
-    let op = a.str("operation")?.trim().to_lowercase().replace(['-', ' '], "_");
+    let op = a
+        .str("operation")?
+        .trim()
+        .to_lowercase()
+        .replace(['-', ' '], "_");
     let per_line = |f: &dyn Fn(&str) -> String| t.lines().map(f).collect::<Vec<_>>().join("\n");
     let lines: Vec<&str> = t.lines().collect();
-    let small = ["a", "an", "the", "and", "but", "or", "for", "nor", "on", "at", "to", "by", "of", "in", "up", "as", "is"];
+    let small = [
+        "a", "an", "the", "and", "but", "or", "for", "nor", "on", "at", "to", "by", "of", "in",
+        "up", "as", "is",
+    ];
     let out = match op.as_str() {
-        "camel" | "camelcase" => per_line(&|l| words(l).iter().enumerate().map(|(i, w)| if i == 0 { w.to_lowercase() } else { cap(w) }).collect()),
+        "camel" | "camelcase" => per_line(&|l| {
+            words(l)
+                .iter()
+                .enumerate()
+                .map(|(i, w)| if i == 0 { w.to_lowercase() } else { cap(w) })
+                .collect()
+        }),
         "pascal" | "pascalcase" => per_line(&|l| words(l).iter().map(|w| cap(w)).collect()),
-        "snake" | "snake_case" => per_line(&|l| words(l).iter().map(|w| w.to_lowercase()).collect::<Vec<_>>().join("_")),
-        "upper_snake" | "constant" | "screaming_snake" => per_line(&|l| words(l).iter().map(|w| w.to_uppercase()).collect::<Vec<_>>().join("_")),
-        "kebab" | "kebab_case" => per_line(&|l| words(l).iter().map(|w| w.to_lowercase()).collect::<Vec<_>>().join("-")),
+        "snake" | "snake_case" => per_line(&|l| {
+            words(l)
+                .iter()
+                .map(|w| w.to_lowercase())
+                .collect::<Vec<_>>()
+                .join("_")
+        }),
+        "upper_snake" | "constant" | "screaming_snake" => per_line(&|l| {
+            words(l)
+                .iter()
+                .map(|w| w.to_uppercase())
+                .collect::<Vec<_>>()
+                .join("_")
+        }),
+        "kebab" | "kebab_case" => per_line(&|l| {
+            words(l)
+                .iter()
+                .map(|w| w.to_lowercase())
+                .collect::<Vec<_>>()
+                .join("-")
+        }),
         "slug" => per_line(&|l| {
-            words(&l.chars().filter(|c| c.is_ascii() || c.is_alphanumeric()).collect::<String>()).iter().map(|w| w.to_lowercase()).collect::<Vec<_>>().join("-")
+            words(
+                &l.chars()
+                    .filter(|c| c.is_ascii() || c.is_alphanumeric())
+                    .collect::<String>(),
+            )
+            .iter()
+            .map(|w| w.to_lowercase())
+            .collect::<Vec<_>>()
+            .join("-")
         }),
         "title" | "title_case" => per_line(&|l| {
             let ws: Vec<&str> = l.split(' ').collect();
             let n = ws.len();
-            ws.iter().enumerate().map(|(i, w)| if i > 0 && i + 1 < n && small.contains(&w.to_lowercase().as_str()) { w.to_lowercase() } else { cap(w) }).collect::<Vec<_>>().join(" ")
+            ws.iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    if i > 0 && i + 1 < n && small.contains(&w.to_lowercase().as_str()) {
+                        w.to_lowercase()
+                    } else {
+                        cap(w)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         }),
         "sentence" | "sentence_case" => {
             let mut out = String::new();
@@ -328,15 +455,29 @@ fn text_transform(_: &Ctx, a: &Args) -> Result<String> {
         "unique" | "dedupe" => {
             let mut seen = std::collections::HashSet::new();
             let kept: Vec<&str> = lines.iter().copied().filter(|l| seen.insert(*l)).collect();
-            format!("{}\n\n({} duplicate line(s) removed)", kept.join("\n"), lines.len() - kept.len())
+            format!(
+                "{}\n\n({} duplicate line(s) removed)",
+                kept.join("\n"),
+                lines.len() - kept.len()
+            )
         }
         "reverse_lines" => lines.iter().rev().copied().collect::<Vec<_>>().join("\n"),
         "number_lines" => {
             let w = lines.len().to_string().len();
-            lines.iter().enumerate().map(|(i, l)| format!("{:>w$}  {l}", i + 1)).collect::<Vec<_>>().join("\n")
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| format!("{:>w$}  {l}", i + 1))
+                .collect::<Vec<_>>()
+                .join("\n")
         }
         "trim_lines" | "trim" => per_line(&|l| l.trim().to_string()),
-        "remove_blank" | "remove_blank_lines" => lines.iter().filter(|l| !l.trim().is_empty()).copied().collect::<Vec<_>>().join("\n"),
+        "remove_blank" | "remove_blank_lines" => lines
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n"),
         "reverse" => t.chars().rev().collect(),
         _ => bail!("unknown operation '{op}'"),
     };
@@ -356,7 +497,11 @@ impl Md {
         let trimmed = self.out.trim_end_matches([' ', '\t']).len();
         self.out.truncate(trimmed);
         if !self.out.is_empty() && !self.out.ends_with("\n\n") {
-            self.out.push_str(if self.out.ends_with('\n') { "\n" } else { "\n\n" });
+            self.out.push_str(if self.out.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            });
         }
     }
 
@@ -367,12 +512,18 @@ impl Md {
         }
         let collapsed: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
         if collapsed.is_empty() {
-            if t.chars().any(char::is_whitespace) && !self.out.ends_with([' ', '\n']) && !self.out.is_empty() {
+            if t.chars().any(char::is_whitespace)
+                && !self.out.ends_with([' ', '\n'])
+                && !self.out.is_empty()
+            {
                 self.out.push(' ');
             }
             return;
         }
-        if t.starts_with(char::is_whitespace) && !self.out.ends_with([' ', '\n']) && !self.out.is_empty() {
+        if t.starts_with(char::is_whitespace)
+            && !self.out.ends_with([' ', '\n'])
+            && !self.out.is_empty()
+        {
             self.out.push(' ');
         }
         self.out.push_str(&collapsed);
@@ -401,7 +552,8 @@ impl Md {
     fn element(&mut self, el: ElementRef) {
         let name = el.value().name();
         match name {
-            "script" | "style" | "noscript" | "template" | "svg" | "head" | "iframe" | "nav" | "footer" | "form" | "button" | "select" | "input" => {}
+            "script" | "style" | "noscript" | "template" | "svg" | "head" | "iframe" | "nav"
+            | "footer" | "form" | "button" | "select" | "input" => {}
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.block();
                 let lvl = name[1..].parse::<usize>().unwrap_or(1);
@@ -411,7 +563,8 @@ impl Md {
                 }
                 self.block();
             }
-            "p" | "div" | "section" | "article" | "main" | "header" | "aside" | "figure" | "figcaption" | "details" | "summary" | "dl" => {
+            "p" | "div" | "section" | "article" | "main" | "header" | "aside" | "figure"
+            | "figcaption" | "details" | "summary" | "dl" => {
                 self.block();
                 self.children(el);
                 self.block();
@@ -449,7 +602,12 @@ impl Md {
                     .select(&scraper::Selector::parse("code").unwrap())
                     .next()
                     .and_then(|c| c.value().attr("class"))
-                    .and_then(|c| c.split_whitespace().find_map(|x| x.strip_prefix("language-").or_else(|| x.strip_prefix("lang-"))))
+                    .and_then(|c| {
+                        c.split_whitespace().find_map(|x| {
+                            x.strip_prefix("language-")
+                                .or_else(|| x.strip_prefix("lang-"))
+                        })
+                    })
                     .unwrap_or("");
                 let code: String = el.text().collect();
                 self.out += &format!("```{lang}\n{}\n```", code.trim_end_matches('\n'));
@@ -457,8 +615,14 @@ impl Md {
             }
             "a" => {
                 let t = self.inner(el);
-                match el.value().attr("href").filter(|h| !h.starts_with("javascript:")) {
-                    Some(h) if !t.is_empty() && !h.starts_with('#') => self.out += &format!("[{t}]({h})"),
+                match el
+                    .value()
+                    .attr("href")
+                    .filter(|h| !h.starts_with("javascript:"))
+                {
+                    Some(h) if !t.is_empty() && !h.starts_with('#') => {
+                        self.out += &format!("[{t}]({h})")
+                    }
                     _ => self.out += &t,
                 }
             }
@@ -469,7 +633,13 @@ impl Md {
             }
             "ul" | "ol" => {
                 self.block();
-                self.list.push((name == "ol", el.value().attr("start").and_then(|s| s.parse().ok()).unwrap_or(1)));
+                self.list.push((
+                    name == "ol",
+                    el.value()
+                        .attr("start")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(1),
+                ));
                 for c in el.children().filter_map(ElementRef::wrap) {
                     if c.value().name() == "li" {
                         let depth = self.list.len() - 1;
@@ -480,7 +650,11 @@ impl Md {
                         }
                         let body = self.inner(c);
                         let indent = "  ".repeat(depth);
-                        let body = body.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join(&format!("\n{indent}  "));
+                        let body = body
+                            .lines()
+                            .filter(|l| !l.trim().is_empty())
+                            .collect::<Vec<_>>()
+                            .join(&format!("\n{indent}  "));
                         if !self.out.is_empty() && !self.out.ends_with('\n') {
                             self.out.push('\n');
                         }
@@ -493,7 +667,11 @@ impl Md {
             "blockquote" => {
                 self.block();
                 let t = self.inner(el);
-                self.out += &t.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n");
+                self.out += &t
+                    .lines()
+                    .map(|l| format!("> {l}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 self.block();
             }
             "dt" => {
@@ -511,12 +689,26 @@ impl Md {
                 let row_sel = scraper::Selector::parse("tr").unwrap();
                 let rows: Vec<Vec<String>> = el
                     .select(&row_sel)
-                    .map(|r| r.children().filter_map(ElementRef::wrap).filter(|c| matches!(c.value().name(), "td" | "th")).map(|c| self.inner(c).replace('\n', " ").replace('|', "\\|")).collect())
+                    .map(|r| {
+                        r.children()
+                            .filter_map(ElementRef::wrap)
+                            .filter(|c| matches!(c.value().name(), "td" | "th"))
+                            .map(|c| self.inner(c).replace('\n', " ").replace('|', "\\|"))
+                            .collect()
+                    })
                     .filter(|r: &Vec<String>| !r.is_empty())
                     .collect();
                 if let Some(first) = rows.first() {
                     let w = rows.iter().map(|r| r.len()).max().unwrap_or(0);
-                    let line = |r: &Vec<String>| format!("| {} |", (0..w).map(|i| r.get(i).cloned().unwrap_or_default()).collect::<Vec<_>>().join(" | "));
+                    let line = |r: &Vec<String>| {
+                        format!(
+                            "| {} |",
+                            (0..w)
+                                .map(|i| r.get(i).cloned().unwrap_or_default())
+                                .collect::<Vec<_>>()
+                                .join(" | ")
+                        )
+                    };
                     self.out += &line(first);
                     self.out += &format!("\n|{}\n", " --- |".repeat(w));
                     for r in &rows[1..] {
@@ -534,8 +726,15 @@ impl Md {
 /// HTML document or fragment → Markdown.
 pub fn html_to_markdown(html: &str) -> String {
     let doc = Html::parse_document(html);
-    let body = doc.select(&scraper::Selector::parse("body").unwrap()).next().unwrap_or(doc.root_element());
-    let mut md = Md { out: String::new(), list: Vec::new(), pre: false };
+    let body = doc
+        .select(&scraper::Selector::parse("body").unwrap())
+        .next()
+        .unwrap_or(doc.root_element());
+    let mut md = Md {
+        out: String::new(),
+        list: Vec::new(),
+        pre: false,
+    };
     md.children(body);
     let mut out = String::new();
     let mut blank = 0;
@@ -597,7 +796,13 @@ pub fn md_to_text(md: &str) -> String {
                     out += &format!(" ({u})");
                 }
             }
-            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::BlockQuote(_) | TagEnd::Table) => out += "\n\n",
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::CodeBlock
+                | TagEnd::BlockQuote(_)
+                | TagEnd::Table,
+            ) => out += "\n\n",
             Event::End(TagEnd::TableCell) => out += "\t",
             Event::End(TagEnd::TableRow | TagEnd::TableHead | TagEnd::Item) => {
                 if !out.ends_with('\n') {
@@ -605,11 +810,7 @@ pub fn md_to_text(md: &str) -> String {
                 }
             }
             Event::Rule => out += "\n",
-            Event::Html(h) | Event::InlineHtml(h) => {
-                if !h.trim_start().starts_with('<') {
-                    out += &h;
-                }
-            }
+            Event::Html(h) | Event::InlineHtml(h) if !h.trim_start().starts_with('<') => out += &h,
             _ => {}
         }
     }
@@ -632,19 +833,28 @@ pub fn md_to_text(md: &str) -> String {
 
 fn markdown_to_text(_: &Ctx, a: &Args) -> Result<String> {
     let t = md_to_text(&a.str("markdown")?);
-    Ok(if t.is_empty() { "(empty)".into() } else { clip(&t, 40_000) })
+    Ok(if t.is_empty() {
+        "(empty)".into()
+    } else {
+        clip(&t, 40_000)
+    })
 }
 
 fn extract_code(_: &Ctx, a: &Args) -> Result<String> {
     let md = a.str("markdown")?;
-    let filter = a.opt_str("language").map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty());
+    let filter = a
+        .opt_str("language")
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty());
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut cur: Option<(String, String)> = None;
     for ev in Parser::new(&md) {
         match ev {
             Event::Start(Tag::CodeBlock(k)) => {
                 let lang = match k {
-                    CodeBlockKind::Fenced(l) => l.split([' ', ',', '{']).next().unwrap_or("").to_string(),
+                    CodeBlockKind::Fenced(l) => {
+                        l.split([' ', ',', '{']).next().unwrap_or("").to_string()
+                    }
                     CodeBlockKind::Indented => String::new(),
                 };
                 cur = Some((lang, String::new()));
@@ -658,7 +868,10 @@ fn extract_code(_: &Ctx, a: &Args) -> Result<String> {
             _ => {}
         }
     }
-    let blocks: Vec<_> = blocks.into_iter().filter(|(l, _)| filter.as_ref().is_none_or(|f| l.eq_ignore_ascii_case(f))).collect();
+    let blocks: Vec<_> = blocks
+        .into_iter()
+        .filter(|(l, _)| filter.as_ref().is_none_or(|f| l.eq_ignore_ascii_case(f)))
+        .collect();
     if blocks.is_empty() {
         return Ok(match filter {
             Some(f) => format!("No code blocks in language '{f}'."),
@@ -667,7 +880,12 @@ fn extract_code(_: &Ctx, a: &Args) -> Result<String> {
     }
     let mut s = heading(&format!("{} Code Block(s)", blocks.len()));
     for (i, (lang, code)) in blocks.iter().enumerate() {
-        s += &format!("--- block {} ({}) ---\n{}\n", i + 1, if lang.is_empty() { "no language" } else { lang }, code.trim_end());
+        s += &format!(
+            "--- block {} ({}) ---\n{}\n",
+            i + 1,
+            if lang.is_empty() { "no language" } else { lang },
+            code.trim_end()
+        );
     }
     Ok(clip(s.trim_end(), 40_000))
 }
@@ -683,14 +901,50 @@ mod tests {
 
     #[test]
     fn text_tools() {
-        let d = run(text_diff, json!({"text1": "a\nb\nc\nd", "text2": "a\nB\nc\nd\ne"}));
-        assert!(d.contains("- b") && d.contains("+ B") && d.contains("+ e") && d.contains("2 line(s) added, 1 removed"), "{d}");
-        assert_eq!(words("parseHTTPResponse_v2"), vec!["parse", "HTTP", "Response", "v2"]);
-        assert!(run(text_transform, json!({"text": "Hello world-wide Web", "operation": "camel"})).ends_with("helloWorldWideWeb"));
-        assert!(run(text_transform, json!({"text": "XMLHttpRequest", "operation": "snake"})).ends_with("xml_http_request"));
-        assert!(run(text_transform, json!({"text": "the lord of the rings", "operation": "title"})).ends_with("The Lord of the Rings"));
-        let an = run(text_analyze, json!({"text": "The cat sat on the mat. The cat was happy!"}));
-        assert!(an.contains("Words: 10") && an.contains("Sentences: 2") && an.contains("cat (2)"), "{an}");
+        let d = run(
+            text_diff,
+            json!({"text1": "a\nb\nc\nd", "text2": "a\nB\nc\nd\ne"}),
+        );
+        assert!(
+            d.contains("- b")
+                && d.contains("+ B")
+                && d.contains("+ e")
+                && d.contains("2 line(s) added, 1 removed"),
+            "{d}"
+        );
+        assert_eq!(
+            words("parseHTTPResponse_v2"),
+            vec!["parse", "HTTP", "Response", "v2"]
+        );
+        assert!(
+            run(
+                text_transform,
+                json!({"text": "Hello world-wide Web", "operation": "camel"})
+            )
+            .ends_with("helloWorldWideWeb")
+        );
+        assert!(
+            run(
+                text_transform,
+                json!({"text": "XMLHttpRequest", "operation": "snake"})
+            )
+            .ends_with("xml_http_request")
+        );
+        assert!(
+            run(
+                text_transform,
+                json!({"text": "the lord of the rings", "operation": "title"})
+            )
+            .ends_with("The Lord of the Rings")
+        );
+        let an = run(
+            text_analyze,
+            json!({"text": "The cat sat on the mat. The cat was happy!"}),
+        );
+        assert!(
+            an.contains("Words: 10") && an.contains("Sentences: 2") && an.contains("cat (2)"),
+            "{an}"
+        );
     }
 
     #[test]
@@ -700,12 +954,34 @@ mod tests {
              <ul><li>one</li><li>two<ol><li>sub</li></ol></li></ul><pre><code class='language-rust'>fn main() {}</code></pre>\
              <table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><script>evil()</script></body></html>",
         );
-        assert!(md.contains("## Title") && md.contains("**bold**") && md.contains("[link](https://x.y)"), "{md}");
-        assert!(md.contains("- one") && md.contains("  1. sub") && md.contains("```rust\nfn main() {}\n```"), "{md}");
-        assert!(md.contains("| A | B |") && md.contains("| 1 | 2 |") && !md.contains("evil") && !md.contains("x{}"), "{md}");
+        assert!(
+            md.contains("## Title")
+                && md.contains("**bold**")
+                && md.contains("[link](https://x.y)"),
+            "{md}"
+        );
+        assert!(
+            md.contains("- one")
+                && md.contains("  1. sub")
+                && md.contains("```rust\nfn main() {}\n```"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| A | B |")
+                && md.contains("| 1 | 2 |")
+                && !md.contains("evil")
+                && !md.contains("x{}"),
+            "{md}"
+        );
         let t = md_to_text("# Head\n\nSome **bold** [text](https://a.b).\n\n1. x\n2. y\n");
-        assert!(t.contains("Head\n\nSome bold text (https://a.b).") && t.contains("1. x\n2. y"), "{t}");
-        let c = run(extract_code, json!({"markdown": "x\n```python\nprint(1)\n```\n```js\nf()\n```", "language": "python"}));
+        assert!(
+            t.contains("Head\n\nSome bold text (https://a.b).") && t.contains("1. x\n2. y"),
+            "{t}"
+        );
+        let c = run(
+            extract_code,
+            json!({"markdown": "x\n```python\nprint(1)\n```\n```js\nf()\n```", "language": "python"}),
+        );
         assert!(c.contains("print(1)") && !c.contains("f()"), "{c}");
     }
 }

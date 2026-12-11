@@ -46,11 +46,20 @@ struct Parser<'a> {
 impl Expr {
     pub fn parse(input: &str, angle: Angle) -> Result<Self> {
         let cleaned = normalize(input);
-        let mut p = Parser { s: cleaned.as_bytes(), src: &cleaned, pos: 0 };
+        let mut p = Parser {
+            s: cleaned.as_bytes(),
+            src: &cleaned,
+            pos: 0,
+        };
         let root = p.expr()?;
         p.skip_ws();
         if p.pos < p.s.len() {
-            bail!("unexpected '{}' at position {} in '{}'", &cleaned[p.pos..].chars().next().unwrap_or(' '), p.pos + 1, input.trim());
+            bail!(
+                "unexpected '{}' at position {} in '{}'",
+                cleaned[p.pos..].chars().next().unwrap_or(' '),
+                p.pos + 1,
+                input.trim()
+            );
         }
         Ok(Self { root, angle })
     }
@@ -143,7 +152,9 @@ impl Parser<'_> {
                     left = Node::Bin(c as char, Box::new(left), Box::new(right));
                 }
                 // Implicit multiplication: a number/identifier/paren directly follows.
-                Some(c) if c == b'(' || c.is_ascii_alphabetic() || c.is_ascii_digit() || c == b'.' => {
+                Some(c)
+                    if c == b'(' || c.is_ascii_alphabetic() || c.is_ascii_digit() || c == b'.' =>
+                {
                     let right = self.unary()?;
                     left = Node::Bin('*', Box::new(left), Box::new(right));
                 }
@@ -200,7 +211,9 @@ impl Parser<'_> {
             }
             Some(c) if c.is_ascii_alphabetic() || c == b'_' => {
                 let start = self.pos;
-                while self.pos < self.s.len() && (self.s[self.pos].is_ascii_alphanumeric() || self.s[self.pos] == b'_') {
+                while self.pos < self.s.len()
+                    && (self.s[self.pos].is_ascii_alphanumeric() || self.s[self.pos] == b'_')
+                {
                     self.pos += 1;
                 }
                 let name = self.src[start..self.pos].to_lowercase();
@@ -229,11 +242,14 @@ impl Parser<'_> {
             }
             Some(c) if c.is_ascii_digit() || c == b'.' => {
                 let start = self.pos;
-                while self.pos < self.s.len() && (self.s[self.pos].is_ascii_digit() || self.s[self.pos] == b'.') {
+                while self.pos < self.s.len()
+                    && (self.s[self.pos].is_ascii_digit() || self.s[self.pos] == b'.')
+                {
                     self.pos += 1;
                 }
                 // Exponent: 1e5, 2.5E-3 (but not "2e" followed by a variable like "2ex").
-                if self.pos < self.s.len() && (self.s[self.pos] == b'e' || self.s[self.pos] == b'E') {
+                if self.pos < self.s.len() && (self.s[self.pos] == b'e' || self.s[self.pos] == b'E')
+                {
                     let mut p = self.pos + 1;
                     if p < self.s.len() && (self.s[p] == b'+' || self.s[p] == b'-') {
                         p += 1;
@@ -246,7 +262,9 @@ impl Parser<'_> {
                     }
                 }
                 let t = &self.src[start..self.pos];
-                t.parse::<f64>().map(Node::Num).map_err(|_| anyhow!("invalid number '{t}'"))
+                t.parse::<f64>()
+                    .map(Node::Num)
+                    .map_err(|_| anyhow!("invalid number '{t}'"))
             }
             Some(c) => bail!("unexpected '{}' at position {}", c as char, self.pos + 1),
             None => bail!("expression ended unexpectedly"),
@@ -255,9 +273,52 @@ impl Parser<'_> {
 }
 
 const FUNCS: &[&str] = &[
-    "sqrt", "cbrt", "pow", "abs", "sign", "signum", "ceil", "floor", "round", "trunc", "sin", "cos", "tan", "asin", "acos", "atan",
-    "atan2", "sec", "csc", "cot", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "ln", "log", "log10", "log2", "logn", "exp",
-    "factorial", "fact", "min", "max", "mod", "gcd", "lcm", "ncr", "npr", "choose", "hypot", "deg", "rad", "gamma",
+    "sqrt",
+    "cbrt",
+    "pow",
+    "abs",
+    "sign",
+    "signum",
+    "ceil",
+    "floor",
+    "round",
+    "trunc",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sec",
+    "csc",
+    "cot",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+    "ln",
+    "log",
+    "log10",
+    "log2",
+    "logn",
+    "exp",
+    "factorial",
+    "fact",
+    "min",
+    "max",
+    "mod",
+    "gcd",
+    "lcm",
+    "ncr",
+    "npr",
+    "choose",
+    "hypot",
+    "deg",
+    "rad",
+    "gamma",
 ];
 
 fn constant(name: &str) -> Option<f64> {
@@ -265,7 +326,7 @@ fn constant(name: &str) -> Option<f64> {
         "pi" => Some(std::f64::consts::PI),
         "e" => Some(std::f64::consts::E),
         "tau" => Some(std::f64::consts::TAU),
-        "phi" => Some(1.618_033_988_749_895),
+        "phi" => Some(std::f64::consts::GOLDEN_RATIO),
         "inf" | "infinity" => Some(f64::INFINITY),
         _ => None,
     }
@@ -294,7 +355,10 @@ fn eval(n: &Node, vars: &HashMap<String, f64>, angle: Angle) -> Result<f64> {
             }
         }
         Node::Call(f, args) => {
-            let a: Vec<f64> = args.iter().map(|a| eval(a, vars, angle)).collect::<Result<_>>()?;
+            let a: Vec<f64> = args
+                .iter()
+                .map(|a| eval(a, vars, angle))
+                .collect::<Result<_>>()?;
             call(f, &a, angle)?
         }
     })
@@ -313,8 +377,20 @@ fn call(f: &str, a: &[f64], angle: Angle) -> Result<f64> {
         }
         Ok((a[0], a[1]))
     };
-    let to_rad = |x: f64| if angle == Angle::Degrees { x.to_radians() } else { x };
-    let from_rad = |x: f64| if angle == Angle::Degrees { x.to_degrees() } else { x };
+    let to_rad = |x: f64| {
+        if angle == Angle::Degrees {
+            x.to_radians()
+        } else {
+            x
+        }
+    };
+    let from_rad = |x: f64| {
+        if angle == Angle::Degrees {
+            x.to_degrees()
+        } else {
+            x
+        }
+    };
     Ok(match f {
         "sqrt" => one()?.sqrt(),
         "cbrt" => one()?.cbrt(),
@@ -344,7 +420,11 @@ fn call(f: &str, a: &[f64], angle: Angle) -> Result<f64> {
         "cos" => clean_trig(to_rad(one()?).cos()),
         "tan" => {
             let r = to_rad(one()?);
-            if r.cos().abs() < 1e-15 { f64::INFINITY } else { clean_trig(r.tan()) }
+            if r.cos().abs() < 1e-15 {
+                f64::INFINITY
+            } else {
+                clean_trig(r.tan())
+            }
         }
         "sec" => 1.0 / to_rad(one()?).cos(),
         "csc" => 1.0 / to_rad(one()?).sin(),
@@ -364,7 +444,11 @@ fn call(f: &str, a: &[f64], angle: Angle) -> Result<f64> {
         "atanh" => one()?.atanh(),
         "ln" => one()?.ln(),
         "log" | "log10" => {
-            if a.len() == 2 { a[1].ln() / a[0].ln() } else { one()?.log10() }
+            if a.len() == 2 {
+                a[1].ln() / a[0].ln()
+            } else {
+                one()?.log10()
+            }
         }
         "log2" => one()?.log2(),
         "logn" => {
@@ -390,7 +474,11 @@ fn call(f: &str, a: &[f64], angle: Angle) -> Result<f64> {
         "lcm" => {
             let (x, y) = two()?;
             let (x, y) = (x.abs() as u64, y.abs() as u64);
-            if x == 0 || y == 0 { 0.0 } else { (x / gcd(x, y) * y) as f64 }
+            if x == 0 || y == 0 {
+                0.0
+            } else {
+                (x / gcd(x, y) * y) as f64
+            }
         }
         "ncr" | "choose" => {
             let (n, r) = two()?;
@@ -520,6 +608,12 @@ mod tests {
         assert!((s.at("x", std::f64::consts::FRAC_PI_2).unwrap() - 1.0).abs() < 1e-12);
         let ex = Expr::parse("e^x", Angle::Radians).unwrap();
         assert!((ex.at("x", 1.0).unwrap() - std::f64::consts::E).abs() < 1e-12);
-        assert!(Expr::parse("ans + 1", Angle::Degrees).unwrap().eval(Some(41.0)).unwrap() == 42.0);
+        assert!(
+            Expr::parse("ans + 1", Angle::Degrees)
+                .unwrap()
+                .eval(Some(41.0))
+                .unwrap()
+                == 42.0
+        );
     }
 }

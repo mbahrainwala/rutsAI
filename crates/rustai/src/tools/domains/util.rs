@@ -9,7 +9,11 @@ pub fn heading(title: &str) -> String {
 
 /// The block every formula tool returns.
 pub fn formula_result(title: &str, formula: &str, given: &str, answer: &str) -> String {
-    format!("{}Formula: {formula}\nGiven: {given}\n\nResult:\n  {}", heading(title), answer.replace('\n', "\n  "))
+    format!(
+        "{}Formula: {formula}\nGiven: {given}\n\nResult:\n  {}",
+        heading(title),
+        answer.replace('\n', "\n  ")
+    )
 }
 
 /// Numbers from "5, 2.5" or "m=5, a=2.5" (labels ignored, order kept). Scientific notation ok.
@@ -20,7 +24,10 @@ pub fn vals(s: &str) -> Result<Vec<f64>> {
         if t.is_empty() {
             continue;
         }
-        let t = t.rsplit_once(['=', ':']).map(|(_, v)| v.trim()).unwrap_or(t);
+        let t = t
+            .rsplit_once(['=', ':'])
+            .map(|(_, v)| v.trim())
+            .unwrap_or(t);
         // Drop a trailing unit: "5 kg", "9.81 m/s²".
         let num = t.split_whitespace().next().unwrap_or(t);
         match crate::tools::args::parse_number(num) {
@@ -41,13 +48,20 @@ pub fn nums_min(v: &[f64], n: usize, names: &str) -> Result<()> {
 
 /// Truncate to `n` characters with an ellipsis.
 pub fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n).collect::<String>())
+    }
 }
 
 /// "1,234,567.89" with `d` decimals.
 pub fn grouped(x: f64, d: usize) -> String {
     let s = format!("{:.*}", d, x.abs());
-    let (int, frac) = s.split_once('.').map(|(i, f)| (i.to_string(), Some(f.to_string()))).unwrap_or((s.clone(), None));
+    let (int, frac) = s
+        .split_once('.')
+        .map(|(i, f)| (i.to_string(), Some(f.to_string())))
+        .unwrap_or((s.clone(), None));
     let mut out = String::new();
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (int.len() - i) % 3 == 0 {
@@ -59,12 +73,20 @@ pub fn grouped(x: f64, d: usize) -> String {
         out.push('.');
         out.push_str(&f);
     }
-    if x < 0.0 && out.chars().any(|c| c.is_ascii_digit() && c != '0') { format!("-{out}") } else { out }
+    if x < 0.0 && out.chars().any(|c| c.is_ascii_digit() && c != '0') {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// "$1,234.56"
 pub fn money(x: f64) -> String {
-    if x < 0.0 { format!("-${}", grouped(-x, 2)) } else { format!("${}", grouped(x, 2)) }
+    if x < 0.0 {
+        format!("-${}", grouped(-x, 2))
+    } else {
+        format!("${}", grouped(x, 2))
+    }
 }
 
 /// ln Γ(x) for x > 0 (Lanczos, g = 7).
@@ -124,11 +146,17 @@ fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
 pub fn erfc(x: f64) -> f64 {
     let z = x.abs();
     let t = 1.0 / (1.0 + 0.5 * z);
-    let r = t * (-z * z - 1.265_512_23
-        + t * (1.000_023_68
-            + t * (0.374_091_96
-                + t * (0.096_784_18 + t * (-0.186_288_06 + t * (0.278_868_07 + t * (-1.135_203_98 + t * (1.488_515_87 + t * (-0.822_152_23 + t * 0.170_872_77)))))))))
-        .exp();
+    let r = t
+        * (-z * z - 1.265_512_23
+            + t * (1.000_023_68
+                + t * (0.374_091_96
+                    + t * (0.096_784_18
+                        + t * (-0.186_288_06
+                            + t * (0.278_868_07
+                                + t * (-1.135_203_98
+                                    + t * (1.488_515_87
+                                        + t * (-0.822_152_23 + t * 0.170_872_77)))))))))
+            .exp();
     if x >= 0.0 { r } else { 2.0 - r }
 }
 
@@ -145,21 +173,49 @@ pub fn normal_inv(p: f64) -> f64 {
     if p >= 1.0 {
         return f64::INFINITY;
     }
-    const A: [f64; 6] = [-3.969_683_028_665_376e1, 2.209_460_984_245_205e2, -2.759_285_104_469_687e2, 1.383_577_518_672_69e2, -3.066_479_806_614_716e1, 2.506_628_277_459_239];
-    const B: [f64; 5] = [-5.447_609_879_822_406e1, 1.615_858_368_580_409e2, -1.556_989_798_598_866e2, 6.680_131_188_771_972e1, -1.328_068_155_288_572e1];
-    const C: [f64; 6] = [-7.784_894_002_430_293e-3, -3.223_964_580_411_365e-1, -2.400_758_277_161_838, -2.549_732_539_343_734, 4.374_664_141_464_968, 2.938_163_982_698_783];
-    const D: [f64; 4] = [7.784_695_709_041_462e-3, 3.224_671_290_700_398e-1, 2.445_134_137_142_996, 3.754_408_661_907_416];
+    const A: [f64; 6] = [
+        -3.969_683_028_665_376e1,
+        2.209_460_984_245_205e2,
+        -2.759_285_104_469_687e2,
+        1.383_577_518_672_69e2,
+        -3.066_479_806_614_716e1,
+        2.506_628_277_459_239,
+    ];
+    const B: [f64; 5] = [
+        -5.447_609_879_822_406e1,
+        1.615_858_368_580_409e2,
+        -1.556_989_798_598_866e2,
+        6.680_131_188_771_972e1,
+        -1.328_068_155_288_572e1,
+    ];
+    const C: [f64; 6] = [
+        -7.784_894_002_430_293e-3,
+        -3.223_964_580_411_365e-1,
+        -2.400_758_277_161_838,
+        -2.549_732_539_343_734,
+        4.374_664_141_464_968,
+        2.938_163_982_698_783,
+    ];
+    const D: [f64; 4] = [
+        7.784_695_709_041_462e-3,
+        3.224_671_290_700_398e-1,
+        2.445_134_137_142_996,
+        3.754_408_661_907_416,
+    ];
     let pl = 0.024_25;
     let x = if p < pl {
         let q = (-2.0 * p.ln()).sqrt();
-        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+        (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
     } else if p <= 1.0 - pl {
         let q = p - 0.5;
         let r = q * q;
-        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
+        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q
+            / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
     } else {
         let q = (-2.0 * (1.0 - p).ln()).sqrt();
-        -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
+        -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5])
+            / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0)
     };
     let e = normal_cdf(x) - p;
     let u = e * (2.0 * std::f64::consts::PI).sqrt() * (x * x / 2.0).exp();
@@ -181,7 +237,10 @@ mod tests {
     fn special_functions() {
         assert!((ln_gamma(10.0) - 362_880f64.ln()).abs() < 1e-10);
         assert_eq!(choose_exact(52, 5), Some(2_598_960));
-        assert_eq!(choose_exact(100, 50), Some(100_891_344_545_564_193_334_812_497_256));
+        assert_eq!(
+            choose_exact(100, 50),
+            Some(100_891_344_545_564_193_334_812_497_256)
+        );
         assert!((normal_cdf(1.96) - 0.975_002_1).abs() < 1e-6);
         assert!((normal_inv(0.975) - 1.959_964).abs() < 1e-6);
     }

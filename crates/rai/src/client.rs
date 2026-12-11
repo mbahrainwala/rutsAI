@@ -30,7 +30,11 @@ impl Client {
             .connect_timeout(Duration::from_secs(10))
             .timeout(None)
             .build()?;
-        Ok(Self { base: base.trim_end_matches('/').to_string(), key: key.filter(|k| !k.is_empty()), http })
+        Ok(Self {
+            base: base.trim_end_matches('/').to_string(),
+            key: key.filter(|k| !k.is_empty()),
+            http,
+        })
     }
 
     fn req(&self, method: Method, path: &str) -> RequestBuilder {
@@ -44,7 +48,10 @@ impl Client {
     fn send(&self, rb: RequestBuilder) -> Result<Response> {
         let resp = rb.send().map_err(|e| {
             if e.is_connect() || e.is_timeout() {
-                anyhow!("cannot reach the rustAI server at {} — is `rustai serve` running there? ({e})", self.base)
+                anyhow!(
+                    "cannot reach the rustAI server at {} — is `rustai serve` running there? ({e})",
+                    self.base
+                )
             } else {
                 anyhow!(e)
             }
@@ -54,7 +61,10 @@ impl Client {
             return Ok(resp);
         }
         let body: Value = resp.json().unwrap_or(Value::Null);
-        let msg = body["error"]["message"].as_str().map(str::to_string).unwrap_or_else(|| status.to_string());
+        let msg = body["error"]["message"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| status.to_string());
         if status.as_u16() == 401 {
             bail!(
                 "{msg}. This server requires an API key: run `rustai api-key` on the server, then \
@@ -78,7 +88,9 @@ impl Client {
     }
 
     pub fn patch(&self, path: &str, body: &Value) -> Result<Value> {
-        Ok(self.send(self.req(Method::PATCH, path).json(body))?.json()?)
+        Ok(self
+            .send(self.req(Method::PATCH, path).json(body))?
+            .json()?)
     }
 
     pub fn delete(&self, path: &str) -> Result<Value> {
@@ -87,8 +99,18 @@ impl Client {
 
     /// POST and read the response as an SSE stream, calling `on` for each frame until it returns
     /// `false`, the stream ends, or `cancel` is set. Dropping the connection cancels server-side work.
-    pub fn stream(&self, path: &str, body: &Value, cancel: &AtomicBool, mut on: impl FnMut(Sse) -> Result<bool>) -> Result<()> {
-        let resp = self.send(self.req(Method::POST, path).header("Accept", "text/event-stream").json(body))?;
+    pub fn stream(
+        &self,
+        path: &str,
+        body: &Value,
+        cancel: &AtomicBool,
+        mut on: impl FnMut(Sse) -> Result<bool>,
+    ) -> Result<()> {
+        let resp = self.send(
+            self.req(Method::POST, path)
+                .header("Accept", "text/event-stream")
+                .json(body),
+        )?;
         let mut reader = BufReader::new(resp);
         let mut data: Vec<String> = Vec::new();
         let mut line = String::new();
@@ -97,7 +119,9 @@ impl Client {
                 return Ok(());
             }
             line.clear();
-            let n = reader.read_line(&mut line).context("reading event stream")?;
+            let n = reader
+                .read_line(&mut line)
+                .context("reading event stream")?;
             if n == 0 {
                 if !data.is_empty() {
                     on(Sse::Data(data.join("\n")))?;

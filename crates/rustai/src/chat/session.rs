@@ -30,14 +30,24 @@ pub fn build_prompt(
     let system = system.map(str::trim).filter(|s| !s.is_empty());
     // Drop any system messages embedded in history (e.g. from API clients) in favour of `system`
     // when given; otherwise keep the first one as the system prompt.
-    let embedded_system = history.iter().find(|m| m.role == "system").map(|m| m.content.clone());
+    let embedded_system = history
+        .iter()
+        .find(|m| m.role == "system")
+        .map(|m| m.content.clone());
     let system: Option<String> = system.map(str::to_string).or(embedded_system);
-    let mut turns: Vec<ChatMessage> = history.iter().filter(|m| m.role != "system").cloned().collect();
+    let mut turns: Vec<ChatMessage> = history
+        .iter()
+        .filter(|m| m.role != "system")
+        .cloned()
+        .collect();
     if turns.is_empty() {
         bail!("no user message to answer");
     }
 
-    let sys_cost = system.as_ref().map(|s| s.chars().count().div_ceil(CHARS_PER_TOKEN) + TEMPLATE_OVERHEAD_PER_MSG).unwrap_or(0);
+    let sys_cost = system
+        .as_ref()
+        .map(|s| s.chars().count().div_ceil(CHARS_PER_TOKEN) + TEMPLATE_OVERHEAD_PER_MSG)
+        .unwrap_or(0);
     let mut total: usize = sys_cost + turns.iter().map(estimate_tokens).sum::<usize>();
     let mut dropped = 0;
     while total > max_prompt_tokens && turns.len() > 1 {
@@ -75,12 +85,20 @@ pub fn build_prompt(
 
 /// Short conversation title from the first user message.
 pub fn title_from(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     let mut t: String = line.chars().take(60).collect();
     if line.chars().count() > 60 {
         t.push('…');
     }
-    if t.is_empty() { "New conversation".into() } else { t }
+    if t.is_empty() {
+        "New conversation".into()
+    } else {
+        t
+    }
 }
 
 #[cfg(test)]
@@ -107,7 +125,13 @@ mod tests {
     #[test]
     fn trims_oldest_and_keeps_user_first() {
         let long = "x".repeat(300); // ~100 tokens + overhead
-        let h = vec![m("user", &long), m("assistant", &long), m("user", &long), m("assistant", &long), m("user", "last")];
+        let h = vec![
+            m("user", &long),
+            m("assistant", &long),
+            m("user", &long),
+            m("assistant", &long),
+            m("user", "last"),
+        ];
         let (p, d) = build_prompt(None, &h, 250, true).unwrap();
         assert_eq!(p.first().unwrap().role, "user");
         assert_eq!(p.last().unwrap().content, "last");

@@ -9,14 +9,29 @@ use crate::tools::{Access, Args, Ctx, Tool, Ty, opt, req};
 
 /// (port, protocol, service, description)
 const PORTS: &[(u16, &str, &str, &str)] = &[
-    (20, "TCP", "FTP-Data", "File Transfer Protocol (data channel)"),
+    (
+        20,
+        "TCP",
+        "FTP-Data",
+        "File Transfer Protocol (data channel)",
+    ),
     (21, "TCP", "FTP", "File Transfer Protocol (control channel)"),
     (22, "TCP", "SSH", "Secure Shell"),
     (23, "TCP", "Telnet", "Telnet remote login"),
     (25, "TCP", "SMTP", "Simple Mail Transfer Protocol"),
     (53, "TCP/UDP", "DNS", "Domain Name System"),
-    (67, "UDP", "DHCP-Server", "Dynamic Host Configuration Protocol (server)"),
-    (68, "UDP", "DHCP-Client", "Dynamic Host Configuration Protocol (client)"),
+    (
+        67,
+        "UDP",
+        "DHCP-Server",
+        "Dynamic Host Configuration Protocol (server)",
+    ),
+    (
+        68,
+        "UDP",
+        "DHCP-Client",
+        "Dynamic Host Configuration Protocol (client)",
+    ),
     (69, "UDP", "TFTP", "Trivial File Transfer Protocol"),
     (80, "TCP", "HTTP", "Hypertext Transfer Protocol"),
     (110, "TCP", "POP3", "Post Office Protocol v3"),
@@ -30,12 +45,27 @@ const PORTS: &[(u16, &str, &str, &str)] = &[
     (143, "TCP", "IMAP", "Internet Message Access Protocol"),
     (161, "UDP", "SNMP", "Simple Network Management Protocol"),
     (162, "UDP", "SNMP-Trap", "SNMP Trap"),
-    (389, "TCP/UDP", "LDAP", "Lightweight Directory Access Protocol"),
+    (
+        389,
+        "TCP/UDP",
+        "LDAP",
+        "Lightweight Directory Access Protocol",
+    ),
     (443, "TCP", "HTTPS", "HTTP over TLS/SSL"),
     (445, "TCP", "SMB", "Server Message Block / Microsoft-DS"),
-    (465, "TCP", "SMTPS", "SMTP over SSL (deprecated, now Submission over TLS)"),
+    (
+        465,
+        "TCP",
+        "SMTPS",
+        "SMTP over SSL (deprecated, now Submission over TLS)",
+    ),
     (514, "UDP", "Syslog", "System Logging Protocol"),
-    (587, "TCP", "Submission", "Email Message Submission (SMTP with STARTTLS)"),
+    (
+        587,
+        "TCP",
+        "Submission",
+        "Email Message Submission (SMTP with STARTTLS)",
+    ),
     (636, "TCP", "LDAPS", "LDAP over SSL/TLS"),
     (993, "TCP", "IMAPS", "IMAP over SSL/TLS"),
     (995, "TCP", "POP3S", "POP3 over SSL/TLS"),
@@ -48,13 +78,28 @@ const PORTS: &[(u16, &str, &str, &str)] = &[
     (3306, "TCP", "MySQL", "MySQL Database"),
     (3389, "TCP/UDP", "RDP", "Remote Desktop Protocol"),
     (5432, "TCP", "PostgreSQL", "PostgreSQL Database"),
-    (5672, "TCP", "AMQP", "Advanced Message Queuing Protocol (RabbitMQ)"),
+    (
+        5672,
+        "TCP",
+        "AMQP",
+        "Advanced Message Queuing Protocol (RabbitMQ)",
+    ),
     (5900, "TCP", "VNC", "Virtual Network Computing"),
     (6379, "TCP", "Redis", "Redis In-Memory Data Store"),
     (6443, "TCP", "Kubernetes", "Kubernetes API Server"),
-    (8080, "TCP", "HTTP-Alt", "HTTP Alternate (commonly used for proxies/dev servers)"),
+    (
+        8080,
+        "TCP",
+        "HTTP-Alt",
+        "HTTP Alternate (commonly used for proxies/dev servers)",
+    ),
     (8443, "TCP", "HTTPS-Alt", "HTTPS Alternate"),
-    (8888, "TCP", "HTTP-Alt-2", "HTTP Alternate (Jupyter Notebook default)"),
+    (
+        8888,
+        "TCP",
+        "HTTP-Alt-2",
+        "HTTP Alternate (Jupyter Notebook default)",
+    ),
     (9090, "TCP", "Prometheus", "Prometheus Metrics"),
     (9092, "TCP", "Kafka", "Apache Kafka Broker"),
     (9200, "TCP", "Elasticsearch", "Elasticsearch HTTP"),
@@ -64,19 +109,41 @@ const PORTS: &[(u16, &str, &str, &str)] = &[
     (853, "TCP", "DNS-over-TLS", "Encrypted DNS (DoT)"),
     (1194, "UDP", "OpenVPN", "OpenVPN tunnel"),
     (1883, "TCP", "MQTT", "MQTT message broker"),
-    (3000, "TCP", "Dev-Server", "Common dev server port (Node, Grafana)"),
-    (5000, "TCP", "Dev-Server-2", "Common dev server port (Flask, Docker registry)"),
+    (
+        3000,
+        "TCP",
+        "Dev-Server",
+        "Common dev server port (Node, Grafana)",
+    ),
+    (
+        5000,
+        "TCP",
+        "Dev-Server-2",
+        "Common dev server port (Flask, Docker registry)",
+    ),
     (5353, "UDP", "mDNS", "Multicast DNS / Bonjour"),
-    (8000, "TCP", "HTTP-Dev", "Common dev HTTP port (Django, uvicorn)"),
+    (
+        8000,
+        "TCP",
+        "HTTP-Dev",
+        "Common dev HTTP port (Django, uvicorn)",
+    ),
     (8883, "TCP", "MQTTS", "MQTT over TLS"),
     (11434, "TCP", "Ollama", "Ollama local LLM API"),
-    (11500, "TCP", "rustAI", "rustAI OpenAI-compatible API and web UI"),
+    (
+        11500,
+        "TCP",
+        "rustAI",
+        "rustAI OpenAI-compatible API and web UI",
+    ),
     (25565, "TCP", "Minecraft", "Minecraft Java server"),
     (51820, "UDP", "WireGuard", "WireGuard VPN"),
 ];
 
 fn v4(s: &str) -> Result<Ipv4Addr> {
-    s.trim().parse().map_err(|_| anyhow!("'{}' is not an IPv4 address", s.trim()))
+    s.trim()
+        .parse()
+        .map_err(|_| anyhow!("'{}' is not an IPv4 address", s.trim()))
 }
 
 /// "24", "/24" or "255.255.255.0" → prefix length.
@@ -104,7 +171,11 @@ fn ip(v: u32) -> Ipv4Addr {
 }
 
 fn dotted_bin(v: u32) -> String {
-    v.to_be_bytes().iter().map(|b| format!("{b:08b}")).collect::<Vec<_>>().join(".")
+    v.to_be_bytes()
+        .iter()
+        .map(|b| format!("{b:08b}"))
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 fn v4_kind(a: Ipv4Addr) -> &'static str {
@@ -169,9 +240,21 @@ pub fn tools() -> Vec<Tool> {
             description: "Subnet details for an IPv4 address + prefix (or IPv6/prefix): network, broadcast, mask, wildcard, host range and count; optional split into smaller subnets.",
             keywords: "subnet calculator cidr netmask network broadcast hosts ip range ipv4 ipv6 prefix",
             params: vec![
-                req("ip_address", Ty::Str, "e.g. 192.168.1.10 or 192.168.1.10/24 or 2001:db8::1/48"),
-                opt("cidr", Ty::Str, "prefix length or mask (if not in ip_address)"),
-                opt("split_into", Ty::Int, "new prefix length to divide the network into"),
+                req(
+                    "ip_address",
+                    Ty::Str,
+                    "e.g. 192.168.1.10 or 192.168.1.10/24 or 2001:db8::1/48",
+                ),
+                opt(
+                    "cidr",
+                    Ty::Str,
+                    "prefix length or mask (if not in ip_address)",
+                ),
+                opt(
+                    "split_into",
+                    Ty::Int,
+                    "new prefix length to divide the network into",
+                ),
             ],
             access: Access::Pure,
             run: subnet,
@@ -190,7 +273,11 @@ pub fn tools() -> Vec<Tool> {
             group: "network",
             description: "List the addresses in an IPv4 CIDR range (up to 256 shown), or turn a start–end range into the minimal CIDR blocks.",
             keywords: "cidr range list ip addresses block start end",
-            params: vec![req("cidr_notation", Ty::Str, "e.g. 192.168.1.0/28, or 10.0.0.5-10.0.0.20")],
+            params: vec![req(
+                "cidr_notation",
+                Ty::Str,
+                "e.g. 192.168.1.0/28, or 10.0.0.5-10.0.0.20",
+            )],
             access: Access::Pure,
             run: cidr_range,
         },
@@ -208,7 +295,15 @@ pub fn tools() -> Vec<Tool> {
             group: "network",
             description: "Check whether two IPv4 addresses are on the same subnet for a given mask or prefix.",
             keywords: "same subnet compare two ip addresses mask network",
-            params: vec![req("ip1", Ty::Str, "first address"), req("ip2", Ty::Str, "second address"), req("subnet_mask", Ty::Str, "mask (255.255.255.0) or prefix (24)")],
+            params: vec![
+                req("ip1", Ty::Str, "first address"),
+                req("ip2", Ty::Str, "second address"),
+                req(
+                    "subnet_mask",
+                    Ty::Str,
+                    "mask (255.255.255.0) or prefix (24)",
+                ),
+            ],
             access: Access::Pure,
             run: compare,
         },
@@ -223,14 +318,29 @@ fn subnet(_: &Ctx, a: &Args) -> Result<String> {
     };
     let pfx = pfx.ok_or_else(|| anyhow!("give a prefix: '192.168.1.0/24' or cidr=24"))?;
     if let Ok(v6) = addr.parse::<Ipv6Addr>() {
-        let p: u32 = pfx.trim().parse().map_err(|_| anyhow!("IPv6 prefix must be a number"))?;
+        let p: u32 = pfx
+            .trim()
+            .parse()
+            .map_err(|_| anyhow!("IPv6 prefix must be a number"))?;
         if p > 128 {
             bail!("IPv6 prefix must be 0–128");
         }
         let m: u128 = if p == 0 { 0 } else { u128::MAX << (128 - p) };
         let n = u128::from(v6) & m;
         let last = n | !m;
-        let count = if p == 0 { "2^128".to_string() } else { format!("2^{} = {}", 128 - p, if p >= 1 && 128 - p < 128 { (1u128 << (128 - p)).to_string() } else { String::new() }) };
+        let count = if p == 0 {
+            "2^128".to_string()
+        } else {
+            format!(
+                "2^{} = {}",
+                128 - p,
+                if p >= 1 && 128 - p < 128 {
+                    (1u128 << (128 - p)).to_string()
+                } else {
+                    String::new()
+                }
+            )
+        };
         return Ok(format!(
             "{}Address: {v6}\nPrefix: /{p}\nNetwork: {}/{p}\nFirst:   {}\nLast:    {}\nAddresses: {count}\nType: {}{}",
             heading("IPv6 Subnet"),
@@ -238,7 +348,11 @@ fn subnet(_: &Ctx, a: &Args) -> Result<String> {
             Ipv6Addr::from(n),
             Ipv6Addr::from(last),
             v6_kind(v6),
-            if p == 64 { "\n(/64 is the standard size for a single LAN segment)" } else { "" }
+            if p == 64 {
+                "\n(/64 is the standard size for a single LAN segment)"
+            } else {
+                ""
+            }
         ));
     }
     let a4 = u32::from(v4(&addr)?);
@@ -253,16 +367,23 @@ fn subnet(_: &Ctx, a: &Args) -> Result<String> {
     };
     let mut s = heading("IPv4 Subnet")
         + &format!(
-            "Address:   {}/{p}\nNetwork:   {}\nBroadcast: {}\nMask:      {} ({})\nWildcard:  {}\nHosts:     {} – {}\nUsable hosts: {hosts}{}\nTotal addresses: {}\nType: {}\n\nBinary\n  address: {}\n  mask:    {}",
+            "Address:   {}/{p}\nNetwork:   {}\nBroadcast: {}\nMask:      {} (/{p})\nWildcard:  {}\nHosts:     {} – {}\nUsable hosts: {hosts}{}\nTotal addresses: {}\nType: {}\n\nBinary\n  address: {}\n  mask:    {}",
             ip(a4),
             ip(net),
-            if p >= 31 { "n/a".into() } else { ip(bc).to_string() },
+            if p >= 31 {
+                "n/a".into()
+            } else {
+                ip(bc).to_string()
+            },
             ip(m),
-            format!("/{p}"),
             ip(!m),
             ip(first),
             ip(last),
-            if p == 31 { " (point-to-point link, RFC 3021)" } else { "" },
+            if p == 31 {
+                " (point-to-point link, RFC 3021)"
+            } else {
+                ""
+            },
             1u64 << (32 - p),
             v4_kind(ip(a4)),
             dotted_bin(a4),
@@ -278,7 +399,12 @@ fn subnet(_: &Ctx, a: &Args) -> Result<String> {
         s += &format!("\n\nSplit into {n} × /{np} ({size} addresses each):\n");
         for i in 0..n.min(64) {
             let st = net as u64 + i * size;
-            s += &format!("  {}/{np}  ({} – {})\n", ip(st as u32), ip(st as u32), ip((st + size - 1) as u32));
+            s += &format!(
+                "  {}/{np}  ({} – {})\n",
+                ip(st as u32),
+                ip(st as u32),
+                ip((st + size - 1) as u32)
+            );
         }
         if n > 64 {
             s += &format!("  … {} more\n", n - 64);
@@ -289,7 +415,11 @@ fn subnet(_: &Ctx, a: &Args) -> Result<String> {
 
 fn ip_info(_: &Ctx, a: &Args) -> Result<String> {
     let raw = a.str("ip_address")?;
-    match raw.trim().parse::<IpAddr>().map_err(|_| anyhow!("'{}' is not an IP address", raw.trim()))? {
+    match raw
+        .trim()
+        .parse::<IpAddr>()
+        .map_err(|_| anyhow!("'{}' is not an IP address", raw.trim()))?
+    {
         IpAddr::V4(x) => {
             let v = u32::from(x);
             let o = x.octets();
@@ -312,13 +442,25 @@ fn ip_info(_: &Ctx, a: &Args) -> Result<String> {
             ))
         }
         IpAddr::V6(x) => {
-            let full = x.segments().iter().map(|s| format!("{s:04x}")).collect::<Vec<_>>().join(":");
-            let nibbles: String = full.replace(':', "").chars().rev().map(|c| format!("{c}.")).collect();
+            let full = x
+                .segments()
+                .iter()
+                .map(|s| format!("{s:04x}"))
+                .collect::<Vec<_>>()
+                .join(":");
+            let nibbles: String = full
+                .replace(':', "")
+                .chars()
+                .rev()
+                .map(|c| format!("{c}."))
+                .collect();
             Ok(format!(
                 "{}Address: {x}\nExpanded: {full}\nType: {}{}\nReverse DNS: {nibbles}ip6.arpa",
                 heading("IP Address Info"),
                 v6_kind(x),
-                x.to_ipv4_mapped().map(|v| format!("\nEmbedded IPv4: {v}")).unwrap_or_default()
+                x.to_ipv4_mapped()
+                    .map(|v| format!("\nEmbedded IPv4: {v}"))
+                    .unwrap_or_default()
             ))
         }
     }
@@ -328,7 +470,11 @@ fn ip_info(_: &Ctx, a: &Args) -> Result<String> {
 fn range_to_cidrs(mut start: u64, end: u64) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     while start <= end {
-        let mut size = if start == 0 { 32 } else { (start as u32).trailing_zeros().min(32) };
+        let mut size = if start == 0 {
+            32
+        } else {
+            (start as u32).trailing_zeros().min(32)
+        };
         while size > 0 && start + (1u64 << size) - 1 > end {
             size -= 1;
         }
@@ -346,18 +492,33 @@ fn cidr_range(_: &Ctx, a: &Args) -> Result<String> {
             bail!("end is before start");
         }
         let blocks = range_to_cidrs(s as u64, e as u64);
-        let mut out = heading("Range → CIDR") + &format!("{} – {} ({} addresses) = {} block(s):\n", ip(s), ip(e), e as u64 - s as u64 + 1, blocks.len());
+        let mut out = heading("Range → CIDR")
+            + &format!(
+                "{} – {} ({} addresses) = {} block(s):\n",
+                ip(s),
+                ip(e),
+                e as u64 - s as u64 + 1,
+                blocks.len()
+            );
         for (b, p) in blocks {
             out += &format!("  {}/{p}\n", ip(b));
         }
         return Ok(out.trim_end().to_string());
     }
-    let (x, p) = raw.split_once('/').ok_or_else(|| anyhow!("use CIDR like 192.168.1.0/28, or a range like 10.0.0.5-10.0.0.20"))?;
+    let (x, p) = raw.split_once('/').ok_or_else(|| {
+        anyhow!("use CIDR like 192.168.1.0/28, or a range like 10.0.0.5-10.0.0.20")
+    })?;
     let p = prefix_of(p)?;
     let net = u32::from(v4(x)?) & mask(p);
     let total = 1u64 << (32 - p);
     let show = total.min(256);
-    let mut out = heading("CIDR Range") + &format!("{}/{p}: {} – {} ({total} addresses)\n\n", ip(net), ip(net), ip((net as u64 + total - 1) as u32));
+    let mut out = heading("CIDR Range")
+        + &format!(
+            "{}/{p}: {} – {} ({total} addresses)\n\n",
+            ip(net),
+            ip(net),
+            ip((net as u64 + total - 1) as u32)
+        );
     for i in 0..show {
         let v = (net as u64 + i) as u32;
         let tag = if p < 31 && i == 0 {
@@ -394,13 +555,21 @@ fn port_ref(_: &Ctx, a: &Args) -> Result<String> {
         }
         Err(_) => {
             let l = q.to_lowercase();
-            PORTS.iter().filter(|e| e.2.to_lowercase().contains(&l) || e.3.to_lowercase().contains(&l)).collect()
+            PORTS
+                .iter()
+                .filter(|e| e.2.to_lowercase().contains(&l) || e.3.to_lowercase().contains(&l))
+                .collect()
         }
     };
     if hits.is_empty() {
         return Ok(match q.parse::<u32>() {
-            Ok(n) => format!("Port {n} is not in the reference table.\nClassification: {}", port_class(n)),
-            Err(_) => format!("No port found for '{q}'. Try a number (22) or a service (SSH, PostgreSQL)."),
+            Ok(n) => format!(
+                "Port {n} is not in the reference table.\nClassification: {}",
+                port_class(n)
+            ),
+            Err(_) => format!(
+                "No port found for '{q}'. Try a number (22) or a service (SSH, PostgreSQL)."
+            ),
         });
     }
     let mut s = heading("Port Reference");
@@ -424,7 +593,11 @@ fn compare(_: &Ctx, a: &Args) -> Result<String> {
         ip(x & m),
         ip(y),
         ip(y & m),
-        if same { "YES — they can talk directly" } else { "NO — traffic must go through a router" },
+        if same {
+            "YES — they can talk directly"
+        } else {
+            "NO — traffic must go through a router"
+        },
         ip(x & mask(common)),
     ))
 }
@@ -440,15 +613,43 @@ mod tests {
 
     #[test]
     fn networking() {
-        let s = run(subnet, json!({"ip_address": "192.168.1.130/26", "split_into": 28}));
-        assert!(s.contains("Network:   192.168.1.128") && s.contains("Broadcast: 192.168.1.191") && s.contains("Usable hosts: 62"), "{s}");
+        let s = run(
+            subnet,
+            json!({"ip_address": "192.168.1.130/26", "split_into": 28}),
+        );
+        assert!(
+            s.contains("Network:   192.168.1.128")
+                && s.contains("Broadcast: 192.168.1.191")
+                && s.contains("Usable hosts: 62"),
+            "{s}"
+        );
         assert!(s.contains("192.168.1.176/28"), "{s}");
-        assert!(run(subnet, json!({"ip_address": "10.0.0.1", "cidr": "255.255.240.0"})).contains("Network:   10.0.0.0"));
-        assert!(run(ip_info, json!({"ip_address": "172.20.1.1"})).contains("private (172.16.0.0/12"));
+        assert!(
+            run(
+                subnet,
+                json!({"ip_address": "10.0.0.1", "cidr": "255.255.240.0"})
+            )
+            .contains("Network:   10.0.0.0")
+        );
+        assert!(
+            run(ip_info, json!({"ip_address": "172.20.1.1"})).contains("private (172.16.0.0/12")
+        );
         assert!(run(ip_info, json!({"ip_address": "fe80::1"})).contains("link-local"));
         let r = run(cidr_range, json!({"cidr_notation": "10.0.0.5-10.0.0.20"}));
-        assert!(r.contains("10.0.0.5/32") && r.contains("10.0.0.8/29") && r.contains("10.0.0.16/30") && r.contains("10.0.0.20/32"), "{r}");
+        assert!(
+            r.contains("10.0.0.5/32")
+                && r.contains("10.0.0.8/29")
+                && r.contains("10.0.0.16/30")
+                && r.contains("10.0.0.20/32"),
+            "{r}"
+        );
         assert!(run(port_ref, json!({"query": "postgres"})).contains("5432"));
-        assert!(run(compare, json!({"ip1": "192.168.1.10", "ip2": "192.168.1.200", "subnet_mask": "25"})).contains("Same subnet: NO"));
+        assert!(
+            run(
+                compare,
+                json!({"ip1": "192.168.1.10", "ip2": "192.168.1.200", "subnet_mask": "25"})
+            )
+            .contains("Same subnet: NO")
+        );
     }
 }

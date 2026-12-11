@@ -117,7 +117,8 @@ fn area_ratio(m: f64, g: f64) -> f64 {
     if m == 0.0 {
         return f64::INFINITY;
     }
-    (1.0 / m) * ((2.0 / (g + 1.0)) * (1.0 + (g - 1.0) / 2.0 * m * m)).powf((g + 1.0) / (2.0 * (g - 1.0)))
+    (1.0 / m)
+        * ((2.0 / (g + 1.0)) * (1.0 + (g - 1.0) / 2.0 * m * m)).powf((g + 1.0) / (2.0 * (g - 1.0)))
 }
 
 /// US Standard Atmosphere 1976 to 86 km: (T K, P Pa) at geometric altitude h (m).
@@ -139,7 +140,11 @@ pub fn isa(h: f64) -> (f64, f64) {
         let (hb, tb, l) = LAYERS[i];
         let top = LAYERS[i + 1].0;
         let dh = hp.min(top) - hb;
-        let p_next = if l == 0.0 { p * (-GMR * dh / tb).exp() } else { p * (tb / (tb + l * dh)).powf(GMR / l) };
+        let p_next = if l == 0.0 {
+            p * (-GMR * dh / tb).exp()
+        } else {
+            p * (tb / (tb + l * dh)).powf(GMR / l)
+        };
         if hp <= top || i == 6 {
             return (tb + l * dh, p_next);
         }
@@ -158,7 +163,11 @@ pub fn tools() -> Vec<Tool> {
             keywords: "oblique shock wedge ramp deflection angle shock angle theta beta mach supersonic inlet",
             params: vec![
                 req("M1", Ty::Num, "upstream Mach (> 1)"),
-                opt("deflectionAngleDeg", Ty::Num, "flow deflection θ in degrees"),
+                opt(
+                    "deflectionAngleDeg",
+                    Ty::Num,
+                    "flow deflection θ in degrees",
+                ),
                 opt("shockAngleDeg", Ty::Num, "shock angle β in degrees"),
                 opt("P1", Ty::Num, "upstream static pressure Pa"),
                 opt("T1", Ty::Num, "upstream static temperature K"),
@@ -187,8 +196,20 @@ pub fn tools() -> Vec<Tool> {
                           exit_velocity (γ, R J/kg·K, Tc, Pc, Pe), mass_flow (F, Isp), expansion_ratio (Me[, γ]).",
             keywords: "rocket tsiolkovsky delta-v specific impulse isp thrust nozzle exhaust velocity propellant mass ratio",
             params: vec![
-                req("formula", Ty::Str, "which formula").one_of(&["tsiolkovsky", "tsiolkovsky_mass", "thrust", "isp", "exit_velocity", "mass_flow", "expansion_ratio"]),
-                req("values", Ty::Str, "comma-separated values in the order listed (SI)"),
+                req("formula", Ty::Str, "which formula").one_of(&[
+                    "tsiolkovsky",
+                    "tsiolkovsky_mass",
+                    "thrust",
+                    "isp",
+                    "exit_velocity",
+                    "mass_flow",
+                    "expansion_ratio",
+                ]),
+                req(
+                    "values",
+                    Ty::Str,
+                    "comma-separated values in the order listed (SI)",
+                ),
             ],
             access: Access::Pure,
             run: rocket,
@@ -200,8 +221,19 @@ pub fn tools() -> Vec<Tool> {
                           rate_of_climb (T N, D N, V m/s, W N), turn_bank (V, bank°), turn_load (V, n).",
             keywords: "aircraft flight performance breguet range endurance stall speed rate of climb turn radius bank angle load factor",
             params: vec![
-                req("formula", Ty::Str, "which formula").one_of(&["breguet_range", "breguet_endurance", "stall_speed", "rate_of_climb", "turn_bank", "turn_load"]),
-                req("values", Ty::Str, "comma-separated values in the order listed (SI)"),
+                req("formula", Ty::Str, "which formula").one_of(&[
+                    "breguet_range",
+                    "breguet_endurance",
+                    "stall_speed",
+                    "rate_of_climb",
+                    "turn_bank",
+                    "turn_load",
+                ]),
+                req(
+                    "values",
+                    Ty::Str,
+                    "comma-separated values in the order listed (SI)",
+                ),
             ],
             access: Access::Pure,
             run: flight,
@@ -230,8 +262,16 @@ pub fn tools() -> Vec<Tool> {
             description: "Turbomachinery (air, γ 1.4): compressor (T01 K, P01 Pa, PR, η[, ṁ]), turbine (T03, P03, PR = Pin/Pout, η[, ṁ]), euler (U, Cw1, Cw2, Ca m/s).",
             keywords: "compressor turbine stage pressure ratio isentropic efficiency euler velocity triangle blade jet engine",
             params: vec![
-                req("formula", Ty::Str, "which formula").one_of(&["compressor", "turbine", "euler"]),
-                req("values", Ty::Str, "comma-separated values in the order listed"),
+                req("formula", Ty::Str, "which formula").one_of(&[
+                    "compressor",
+                    "turbine",
+                    "euler",
+                ]),
+                req(
+                    "values",
+                    Ty::Str,
+                    "comma-separated values in the order listed",
+                ),
             ],
             access: Access::Pure,
             run: turbo,
@@ -338,7 +378,11 @@ pub fn tools() -> Vec<Tool> {
                 opt("velocity", Ty::Num, "m/s (or give volumeFlowRate)"),
                 opt("volumeFlowRate", Ty::Num, "m³/s"),
                 req("density", Ty::Num, "kg/m³"),
-                opt("kinematicViscosity", Ty::Num, "m²/s (default air; water 1.004e-6)"),
+                opt(
+                    "kinematicViscosity",
+                    Ty::Num,
+                    "m²/s (default air; water 1.004e-6)",
+                ),
                 opt("roughness", Ty::Num, "absolute roughness m (steel 4.6e-5)"),
                 opt("minorLossK", Ty::Num, "sum of minor loss coefficients"),
             ],
@@ -366,7 +410,10 @@ pub fn tools() -> Vec<Tool> {
             group: "fluids",
             description: "International Standard Atmosphere (US 1976, 0–86 km): temperature, pressure, density, speed of sound, viscosity at an altitude.",
             keywords: "standard atmosphere isa altitude air density pressure temperature cruise speed of sound",
-            params: vec![req("altitude", Ty::Num, "geometric altitude m"), opt("isaOffset", Ty::Num, "ISA temperature deviation K")],
+            params: vec![
+                req("altitude", Ty::Num, "geometric altitude m"),
+                opt("isaOffset", Ty::Num, "ISA temperature deviation K"),
+            ],
             access: Access::Pure,
             run: isa_tool,
         },
@@ -380,10 +427,17 @@ fn oblique_shock(_: &Ctx, a: &Args) -> Result<String> {
     }
     let g = gamma(a)?;
     let mu = (1.0 / m1).asin().to_degrees();
-    let (theta, beta) = match (a.opt_f64("deflectionAngleDeg")?, a.opt_f64("shockAngleDeg")?) {
+    let (theta, beta) = match (
+        a.opt_f64("deflectionAngleDeg")?,
+        a.opt_f64("shockAngleDeg")?,
+    ) {
         (_, Some(b)) => {
             if b <= mu || b > 90.0 {
-                bail!("shock angle β = {}° must be between the Mach angle {}° and 90°", fmt(b), fmt(mu));
+                bail!(
+                    "shock angle β = {}° must be between the Mach angle {}° and 90°",
+                    fmt(b),
+                    fmt(mu)
+                );
             }
             (theta_from_beta(m1, b.to_radians(), g).to_degrees(), b)
         }
@@ -393,7 +447,9 @@ fn oblique_shock(_: &Ctx, a: &Args) -> Result<String> {
             }
             let tmax = theta_from_beta(m1, beta_at_max_theta(m1, g), g).to_degrees();
             if t >= tmax {
-                bail!("θ = {t:.2}° exceeds the maximum attached-shock deflection {tmax:.2}° for M1 = {m1:.2}: the shock detaches (bow shock)");
+                bail!(
+                    "θ = {t:.2}° exceeds the maximum attached-shock deflection {tmax:.2}° for M1 = {m1:.2}: the shock detaches (bow shock)"
+                );
             }
             (t, weak_beta(m1, t.to_radians(), g).to_degrees())
         }
@@ -423,7 +479,12 @@ fn oblique_shock(_: &Ctx, a: &Args) -> Result<String> {
     if let Some(t1) = a.opt_f64("T1")? {
         s += &format!("  → T₂ = {} K", fmt(t1 * t));
     }
-    s += &format!("\n  ρ₂/ρ₁   = {}\n  P₀₂/P₀₁ = {}  ({}% stagnation pressure lost)\n\nθ-β-M: tan θ = 2cot β·(M₁²sin²β−1)/(M₁²(γ+cos2β)+2)", fmt(rho), fmt(p0), fmt((1.0 - p0) * 100.0));
+    s += &format!(
+        "\n  ρ₂/ρ₁   = {}\n  P₀₂/P₀₁ = {}  ({}% stagnation pressure lost)\n\nθ-β-M: tan θ = 2cot β·(M₁²sin²β−1)/(M₁²(γ+cos2β)+2)",
+        fmt(rho),
+        fmt(p0),
+        fmt((1.0 - p0) * 100.0)
+    );
     Ok(s)
 }
 
@@ -441,10 +502,17 @@ fn pm_expansion(_: &Ctx, a: &Args) -> Result<String> {
     let nu1 = prandtl_meyer(m1, g);
     let nu2 = nu1 + turn.to_radians();
     if nu2 >= nu_max {
-        bail!("turning {turn:.2}° gives ν₂ = {:.2}°, beyond ν_max = {:.2}° — the flow would expand to vacuum", nu2.to_degrees(), nu_max.to_degrees());
+        bail!(
+            "turning {turn:.2}° gives ν₂ = {:.2}°, beyond ν_max = {:.2}° — the flow would expand to vacuum",
+            nu2.to_degrees(),
+            nu_max.to_degrees()
+        );
     }
     let m2 = mach_from_pm(nu2, g);
-    let (f1, f2) = (1.0 + (g - 1.0) / 2.0 * m1 * m1, 1.0 + (g - 1.0) / 2.0 * m2 * m2);
+    let (f1, f2) = (
+        1.0 + (g - 1.0) / 2.0 * m1 * m1,
+        1.0 + (g - 1.0) / 2.0 * m2 * m2,
+    );
     Ok(format!(
         "{}GIVEN: M₁ = {}, Δν = {}°, γ = {}\n\n  ν(M₁) = {}°\n  ν(M₂) = {}°\n  ν_max = {}°\n\nDOWNSTREAM:\n  M₂ = {}\n  μ₁ = {}°, μ₂ = {}°\n\nISENTROPIC RATIOS:\n  T₂/T₁ = {}\n  P₂/P₁ = {}\n  ρ₂/ρ₁ = {}\n\nStagnation pressure is preserved (no entropy rise).",
         heading("Prandtl-Meyer Expansion"),
@@ -549,7 +617,11 @@ fn rocket(_: &Ctx, a: &Args) -> Result<String> {
         }
         "mass_flow" => {
             check(&v, 2, "thrust (N), Isp (s)")?;
-            format!("{}Formula: ṁ = F/(Isp·g₀)\n\n  ṁ = {} kg/s", heading("Propellant Mass Flow"), fmt(v[0] / (v[1] * G0)))
+            format!(
+                "{}Formula: ṁ = F/(Isp·g₀)\n\n  ṁ = {} kg/s",
+                heading("Propellant Mass Flow"),
+                fmt(v[0] / (v[1] * G0))
+            )
         }
         "expansion_ratio" => {
             check(&v, 1, "exit Mach[, γ]")?;
@@ -557,9 +629,17 @@ fn rocket(_: &Ctx, a: &Args) -> Result<String> {
             if v[0] < 1.0 {
                 bail!("exit Mach must be ≥ 1");
             }
-            format!("{}  Me = {}, γ = {}\n  Ae/At = {}", heading("Nozzle Expansion Ratio"), fmt(v[0]), fmt(g), fmt(area_ratio(v[0], g)))
+            format!(
+                "{}  Me = {}, γ = {}\n  Ae/At = {}",
+                heading("Nozzle Expansion Ratio"),
+                fmt(v[0]),
+                fmt(g),
+                fmt(area_ratio(v[0], g))
+            )
         }
-        _ => bail!("unknown formula; use tsiolkovsky, tsiolkovsky_mass, thrust, isp, exit_velocity, mass_flow, expansion_ratio"),
+        _ => bail!(
+            "unknown formula; use tsiolkovsky, tsiolkovsky_mass, thrust, isp, exit_velocity, mass_flow, expansion_ratio"
+        ),
     })
 }
 
@@ -589,7 +669,12 @@ fn flight(_: &Ctx, a: &Args) -> Result<String> {
                 bail!("final mass must be below initial mass");
             }
             let r = v[0] * v[1] * v[2] * (v[3] / v[4]).ln();
-            format!("{}Formula: R = V·Isp·(L/D)·ln(m₀/mf)\n\n  R = {} km = {} NM", heading("Breguet Range (jet)"), fmt(r / 1000.0), fmt(r / 1852.0))
+            format!(
+                "{}Formula: R = V·Isp·(L/D)·ln(m₀/mf)\n\n  R = {} km = {} NM",
+                heading("Breguet Range (jet)"),
+                fmt(r / 1000.0),
+                fmt(r / 1852.0)
+            )
         }
         "breguet_endurance" => {
             check(&v, 4, "Isp (s), L/D, m0, mf")?;
@@ -597,12 +682,23 @@ fn flight(_: &Ctx, a: &Args) -> Result<String> {
                 bail!("final mass must be below initial mass");
             }
             let e = v[0] * v[1] * (v[2] / v[3]).ln();
-            format!("{}Formula: E = Isp·(L/D)·ln(m₀/mf)\n\n  E = {} s = {} hours", heading("Breguet Endurance"), fmt(e), fmt(e / 3600.0))
+            format!(
+                "{}Formula: E = Isp·(L/D)·ln(m₀/mf)\n\n  E = {} s = {} hours",
+                heading("Breguet Endurance"),
+                fmt(e),
+                fmt(e / 3600.0)
+            )
         }
         "stall_speed" => {
             check(&v, 4, "W (N), ρ, S (m²), CLmax")?;
             let vs = (2.0 * v[0] / (v[1] * v[2] * v[3])).sqrt();
-            format!("{}Formula: Vs = √(2W/(ρ·S·CLmax))\n\n  Vs = {} m/s = {} km/h = {} kt", heading("Stall Speed"), fmt(vs), fmt(vs * 3.6), fmt(vs / 0.514_444))
+            format!(
+                "{}Formula: Vs = √(2W/(ρ·S·CLmax))\n\n  Vs = {} m/s = {} km/h = {} kt",
+                heading("Stall Speed"),
+                fmt(vs),
+                fmt(vs * 3.6),
+                fmt(vs / 0.514_444)
+            )
         }
         "rate_of_climb" => {
             check(&v, 4, "T (N), D (N), V (m/s), W (N)")?;
@@ -616,7 +712,11 @@ fn flight(_: &Ctx, a: &Args) -> Result<String> {
                 fmt(roc),
                 fmt(roc * 196.85),
                 fmt((ex / v[3]).clamp(-1.0, 1.0).asin().to_degrees()),
-                if roc < 0.0 { "\n  (negative: descending)" } else { "" }
+                if roc < 0.0 {
+                    "\n  (negative: descending)"
+                } else {
+                    ""
+                }
             )
         }
         "turn_bank" => {
@@ -633,12 +733,19 @@ fn flight(_: &Ctx, a: &Args) -> Result<String> {
             }
             turn_result(v[0], (1.0 / v[1]).acos().to_degrees(), v[1])
         }
-        _ => bail!("unknown formula; use breguet_range, breguet_endurance, stall_speed, rate_of_climb, turn_bank, turn_load"),
+        _ => bail!(
+            "unknown formula; use breguet_range, breguet_endurance, stall_speed, rate_of_climb, turn_bank, turn_load"
+        ),
     })
 }
 
 fn heating(_: &Ctx, a: &Args) -> Result<String> {
-    let (m, vel, t, rho) = (a.f64("mach")?, a.f64("velocity")?, a.f64("staticTemp")?, a.f64("density")?);
+    let (m, vel, t, rho) = (
+        a.f64("mach")?,
+        a.f64("velocity")?,
+        a.f64("staticTemp")?,
+        a.f64("density")?,
+    );
     if m < 0.0 {
         bail!("Mach must be non-negative");
     }
@@ -719,7 +826,11 @@ fn turbo(_: &Ctx, a: &Args) -> Result<String> {
                 fmt(w / 1000.0)
             );
             if let Some(md) = v.get(4) {
-                s += &format!("\n  Power = {} MW (ṁ = {} kg/s)", fmt(md * w / 1e6), fmt(*md));
+                s += &format!(
+                    "\n  Power = {} MW (ṁ = {} kg/s)",
+                    fmt(md * w / 1e6),
+                    fmt(*md)
+                );
             }
             s
         }
@@ -734,7 +845,11 @@ fn turbo(_: &Ctx, a: &Args) -> Result<String> {
             format!(
                 "{}Formula: W = U·(Cw₂ − Cw₁)  [{}]\n\n  W = {} kJ/kg\n  Stage loading ψ = {}\n  Flow coefficient φ = {}\n\nANGLES (from axial):\n  α₁ = {}°, α₂ = {}°\n  β₁ = {}°, β₂ = {}°",
                 heading("Euler Turbomachinery Equation"),
-                if w >= 0.0 { "compressor: work in" } else { "turbine: work out" },
+                if w >= 0.0 {
+                    "compressor: work in"
+                } else {
+                    "turbine: work out"
+                },
                 fmt(w / 1000.0),
                 fmt((c2 - c1) / u),
                 fmt(ca / u),
@@ -767,18 +882,33 @@ fn bernoulli(_: &Ctx, a: &Args) -> Result<String> {
     match (a.opt_f64("p2")?, a.opt_f64("v2")?) {
         (None, Some(v2)) => {
             let p2 = k - 0.5 * rho * v2 * v2 - rho * G0 * h2;
-            s += &format!("  v₂ = {} m/s (given)\n  P₂ = {} Pa (solved)\n  ΔP = P₁ − P₂ = {} Pa", fmt(v2), fmt(p2), fmt(p1 - p2));
+            s += &format!(
+                "  v₂ = {} m/s (given)\n  P₂ = {} Pa (solved)\n  ΔP = P₁ − P₂ = {} Pa",
+                fmt(v2),
+                fmt(p2),
+                fmt(p1 - p2)
+            );
         }
         (Some(p2), None) => {
             let v2sq = 2.0 * (k - p2 - rho * G0 * h2) / rho;
             if v2sq < 0.0 {
                 bail!("P₂ is too high: v₂² would be negative");
             }
-            s += &format!("  P₂ = {} Pa (given)\n  v₂ = {} m/s (solved)\n  ΔP = {} Pa", fmt(p2), fmt(v2sq.sqrt()), fmt(p1 - p2));
+            s += &format!(
+                "  P₂ = {} Pa (given)\n  v₂ = {} m/s (solved)\n  ΔP = {} Pa",
+                fmt(p2),
+                fmt(v2sq.sqrt()),
+                fmt(p1 - p2)
+            );
         }
         (Some(p2), Some(v2)) => {
             let lhs = p2 + 0.5 * rho * v2 * v2 + rho * G0 * h2;
-            s += &format!("  Check: state 2 total = {} Pa vs state 1 = {} Pa (difference {} Pa)", fmt(lhs), fmt(k), fmt((lhs - k).abs()));
+            s += &format!(
+                "  Check: state 2 total = {} Pa vs state 1 = {} Pa (difference {} Pa)",
+                fmt(lhs),
+                fmt(k),
+                fmt((lhs - k).abs())
+            );
         }
         (None, None) => bail!("give p2 or v2 to solve for the other"),
     }
@@ -799,7 +929,11 @@ fn reynolds(_: &Ctx, a: &Args) -> Result<String> {
     } else {
         "TURBULENT (Re > 4000)"
     };
-    let ext = if re < 5e5 { "laminar boundary layer (Re < 5×10⁵)" } else { "turbulent boundary layer (Re > 5×10⁵)" };
+    let ext = if re < 5e5 {
+        "laminar boundary layer (Re < 5×10⁵)"
+    } else {
+        "turbulent boundary layer (Re > 5×10⁵)"
+    };
     Ok(format!(
         "{}Formula: Re = vL/ν\n\n  v = {} m/s, L = {} m, ν = {} m²/s\n\n  Re = {}\n\n  Pipe flow:   {pipe}\n  Flat plate:  {ext}\n\nBOUNDARY LAYER (flat plate):\n  δ (laminar, Blasius) = 5L/√Re = {} mm\n  Cf laminar   = 1.328/√Re = {}\n  Cf turbulent ≈ 0.074/Re^0.2 = {}",
         heading("Reynolds Number"),
@@ -856,7 +990,11 @@ fn isentropic(_: &Ctx, a: &Args) -> Result<String> {
     let g = gamma(a)?;
     let rho0 = a.opt_f64("rho0")?.unwrap_or(p0 / (R_AIR * t0));
     let f = 1.0 + (g - 1.0) / 2.0 * m * m;
-    let (t, p, rho) = (t0 / f, p0 / f.powf(g / (g - 1.0)), rho0 / f.powf(1.0 / (g - 1.0)));
+    let (t, p, rho) = (
+        t0 / f,
+        p0 / f.powf(g / (g - 1.0)),
+        rho0 / f.powf(1.0 / (g - 1.0)),
+    );
     let snd = (g * R_AIR * t).sqrt();
     let mfp = m * (g / R_AIR).sqrt() * f.powf(-(g + 1.0) / (2.0 * (g - 1.0)));
     Ok(format!(
@@ -887,7 +1025,14 @@ fn normal_shock(_: &Ctx, a: &Args) -> Result<String> {
     }
     let g = gamma(a)?;
     let (m2, p, rho, t, p0) = normal_shock_ratios(m1, g);
-    let mut s = heading("Normal Shock") + &format!("UPSTREAM: M₁ = {}, γ = {}\n\nDOWNSTREAM:\n  M₂ = {} (subsonic)\n  P₂/P₁ = {}", fmt(m1), fmt(g), fmt(m2), fmt(p));
+    let mut s = heading("Normal Shock")
+        + &format!(
+            "UPSTREAM: M₁ = {}, γ = {}\n\nDOWNSTREAM:\n  M₂ = {} (subsonic)\n  P₂/P₁ = {}",
+            fmt(m1),
+            fmt(g),
+            fmt(m2),
+            fmt(p)
+        );
     if let Some(p1) = a.opt_f64("P1")? {
         s += &format!("  → P₂ = {} Pa", fmt(p1 * p));
     }
@@ -906,7 +1051,13 @@ fn normal_shock(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn aerodynamics(_: &Ctx, a: &Args) -> Result<String> {
-    let (v, rho, s_ref, cl, cd) = (a.f64("velocity")?, a.f64("density")?, a.f64("area")?, a.f64("CL")?, a.f64("CD")?);
+    let (v, rho, s_ref, cl, cd) = (
+        a.f64("velocity")?,
+        a.f64("density")?,
+        a.f64("area")?,
+        a.f64("CL")?,
+        a.f64("CD")?,
+    );
     let q = 0.5 * rho * v * v;
     let (l, d) = (q * s_ref * cl, q * s_ref * cd);
     let mut s = heading("Lift & Drag")
@@ -922,7 +1073,17 @@ fn aerodynamics(_: &Ctx, a: &Args) -> Result<String> {
         );
     if let Some(m) = a.opt_f64("mass")? {
         let w = m * G0;
-        s += &format!("\n\nWEIGHT {} N:\n  n = L/W = {} ({})\n  Thrust for level flight ≥ {} N", fmt(w), fmt(l / w), if l >= w { "lift ≥ weight" } else { "insufficient lift" }, fmt(d));
+        s += &format!(
+            "\n\nWEIGHT {} N:\n  n = L/W = {} ({})\n  Thrust for level flight ≥ {} N",
+            fmt(w),
+            fmt(l / w),
+            if l >= w {
+                "lift ≥ weight"
+            } else {
+                "insufficient lift"
+            },
+            fmt(d)
+        );
     }
     Ok(s)
 }
@@ -943,7 +1104,14 @@ pub fn friction_factor(re: f64, rel_rough: f64) -> (f64, &'static str) {
         }
         f = nf;
     }
-    (f, if re < 4000.0 { "Colebrook–White (transitional range: uncertain)" } else { "Colebrook–White" })
+    (
+        f,
+        if re < 4000.0 {
+            "Colebrook–White (transitional range: uncertain)"
+        } else {
+            "Colebrook–White"
+        },
+    )
 }
 
 fn pipe(_: &Ctx, a: &Args) -> Result<String> {
@@ -978,9 +1146,18 @@ fn pipe(_: &Ctx, a: &Args) -> Result<String> {
             fmt(rho * G0 * hmaj)
         );
     if k > 0.0 {
-        s += &format!("  Minor: hm = {} m → ΔP = {} Pa\n", fmt(hmin), fmt(rho * G0 * hmin));
+        s += &format!(
+            "  Minor: hm = {} m → ΔP = {} Pa\n",
+            fmt(hmin),
+            fmt(rho * G0 * hmin)
+        );
     }
-    s += &format!("  Total: {} m → ΔP = {} Pa ({} kPa)", fmt(hmaj + hmin), fmt(rho * G0 * (hmaj + hmin)), fmt(rho * G0 * (hmaj + hmin) / 1000.0));
+    s += &format!(
+        "  Total: {} m → ΔP = {} Pa ({} kPa)",
+        fmt(hmaj + hmin),
+        fmt(rho * G0 * (hmaj + hmin)),
+        fmt(rho * G0 * (hmaj + hmin) / 1000.0)
+    );
     Ok(s)
 }
 
@@ -991,8 +1168,17 @@ fn continuity(_: &Ctx, a: &Args) -> Result<String> {
     let r2 = a.opt_f64("rho2")?.unwrap_or(r1);
     let md = r1 * a1 * v1;
     let mut s = heading("Continuity Equation")
-        + if rho1.is_some() { "Formula: ρ₁A₁v₁ = ρ₂A₂v₂\n\n" } else { "Formula: A₁v₁ = A₂v₂ (incompressible)\n\n" }
-        + &format!("SECTION 1: A₁ = {} m², v₁ = {} m/s, Q₁ = {} m³/s", fmt(a1), fmt(v1), fmt(a1 * v1));
+        + if rho1.is_some() {
+            "Formula: ρ₁A₁v₁ = ρ₂A₂v₂\n\n"
+        } else {
+            "Formula: A₁v₁ = A₂v₂ (incompressible)\n\n"
+        }
+        + &format!(
+            "SECTION 1: A₁ = {} m², v₁ = {} m/s, Q₁ = {} m³/s",
+            fmt(a1),
+            fmt(v1),
+            fmt(a1 * v1)
+        );
     if rho1.is_some() {
         s += &format!(", ṁ = {} kg/s", fmt(md));
     }
@@ -1000,15 +1186,31 @@ fn continuity(_: &Ctx, a: &Args) -> Result<String> {
     match (a.opt_f64("A2")?, a.opt_f64("v2")?) {
         (None, Some(v2)) => {
             let a2 = md / (r2 * v2);
-            s += &format!("  v₂ = {} m/s (given)\n  A₂ = {} m² (solved), equivalent diameter {} mm\n  A₂/A₁ = {}", fmt(v2), fmt(a2), fmt((4.0 * a2 / PI).sqrt() * 1000.0), fmt(a2 / a1));
+            s += &format!(
+                "  v₂ = {} m/s (given)\n  A₂ = {} m² (solved), equivalent diameter {} mm\n  A₂/A₁ = {}",
+                fmt(v2),
+                fmt(a2),
+                fmt((4.0 * a2 / PI).sqrt() * 1000.0),
+                fmt(a2 / a1)
+            );
         }
         (Some(a2), None) => {
             let v2 = md / (r2 * a2);
-            s += &format!("  A₂ = {} m² (given)\n  v₂ = {} m/s (solved)\n  v₂/v₁ = {}", fmt(a2), fmt(v2), fmt(v2 / v1));
+            s += &format!(
+                "  A₂ = {} m² (given)\n  v₂ = {} m/s (solved)\n  v₂/v₁ = {}",
+                fmt(a2),
+                fmt(v2),
+                fmt(v2 / v1)
+            );
         }
         (Some(a2), Some(v2)) => {
             let m2 = r2 * a2 * v2;
-            s += &format!("  ṁ₂ = {} vs ṁ₁ = {} (imbalance {}%)", fmt(m2), fmt(md), fmt((md - m2).abs() / md * 100.0));
+            s += &format!(
+                "  ṁ₂ = {} vs ṁ₁ = {} (imbalance {}%)",
+                fmt(m2),
+                fmt(md),
+                fmt((md - m2).abs() / md * 100.0)
+            );
         }
         (None, None) => bail!("give A2 or v2 to solve for the other"),
     }
@@ -1060,24 +1262,44 @@ mod tests {
     fn compressible() {
         // NACA 1135: M=2, θ=10° → β≈39.31°, M2≈1.64
         let o = run(oblique_shock, json!({"M1": 2, "deflectionAngleDeg": 10}));
-        assert!(o.contains("β  = 39.31") && o.contains("M₂      = 1.64"), "{o}");
+        assert!(
+            o.contains("β  = 39.31") && o.contains("M₂      = 1.64"),
+            "{o}"
+        );
         let n = run(normal_shock, json!({"M1": 2}));
-        assert!(n.contains("M₂ = 0.5773") && n.contains("P₂/P₁ = 4.5"), "{n}");
-        assert!(run(pm_expansion, json!({"M1": 1, "turningAngleDeg": 26.38})).contains("M₂ = 2.00"));
-        assert!(run(rocket, json!({"formula": "expansion_ratio", "values": "2"})).contains("Ae/At = 1.6875"));
+        assert!(
+            n.contains("M₂ = 0.5773") && n.contains("P₂/P₁ = 4.5"),
+            "{n}"
+        );
+        assert!(
+            run(pm_expansion, json!({"M1": 1, "turningAngleDeg": 26.38})).contains("M₂ = 2.00")
+        );
+        assert!(
+            run(rocket, json!({"formula": "expansion_ratio", "values": "2"}))
+                .contains("Ae/At = 1.6875")
+        );
     }
 
     #[test]
     fn atmosphere_and_pipes() {
         let (t, p) = isa(11_000.0);
-        assert!((t - 216.77).abs() < 0.2 && (p - 22_700.0).abs() < 150.0, "{t} {p}");
+        assert!(
+            (t - 216.77).abs() < 0.2 && (p - 22_700.0).abs() < 150.0,
+            "{t} {p}"
+        );
         let (t, p) = isa(50_000.0);
-        assert!((t - 270.65).abs() < 0.5 && (p - 79.8).abs() < 1.5, "{t} {p}");
+        assert!(
+            (t - 270.65).abs() < 0.5 && (p - 79.8).abs() < 1.5,
+            "{t} {p}"
+        );
         let (t, _) = isa(80_000.0);
         assert!((t - 198.6).abs() < 1.0, "{t}");
         // Moody: Re=1e5, ε/D=0.001 → f≈0.0222
         let (f, _) = friction_factor(1e5, 0.001);
         assert!((f - 0.0222).abs() < 0.0005, "{f}");
-        assert!(run(flight, json!({"formula": "turn_bank", "values": "100, 60"})).contains("Load factor n = 2"));
+        assert!(
+            run(flight, json!({"formula": "turn_bank", "values": "100, 60"}))
+                .contains("Load factor n = 2")
+        );
     }
 }

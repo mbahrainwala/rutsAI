@@ -3,7 +3,10 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Result, anyhow, bail};
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc, Weekday};
+use chrono::{
+    DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc,
+    Weekday,
+};
 use chrono_tz::Tz;
 
 use super::util::heading;
@@ -11,7 +14,10 @@ use crate::tools::{Access, Args, Ctx, Tool, Ty, opt, req};
 
 /// The server's own zone.
 pub fn local_tz() -> Tz {
-    iana_time_zone::get_timezone().ok().and_then(|n| n.parse().ok()).unwrap_or(Tz::UTC)
+    iana_time_zone::get_timezone()
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(Tz::UTC)
 }
 
 /// IANA name, city ("Tokyo", "new york"), or a common abbreviation.
@@ -59,14 +65,45 @@ pub fn parse_tz(s: &str) -> Result<Tz> {
         && let Ok(h) = off.parse::<i32>()
     {
         // Etc/GMT signs are inverted.
-        let name = if h == 0 { "Etc/GMT".to_string() } else { format!("Etc/GMT{}{}", if h > 0 { "-" } else { "+" }, h.abs()) };
+        let name = if h == 0 {
+            "Etc/GMT".to_string()
+        } else {
+            format!("Etc/GMT{}{}", if h > 0 { "-" } else { "+" }, h.abs())
+        };
         if let Ok(z) = name.parse() {
             return Ok(z);
         }
     }
     let city = t.to_lowercase().replace(' ', "_");
-    let city_aliases = [("bombay", "kolkata"), ("mumbai", "kolkata"), ("delhi", "kolkata"), ("new_delhi", "kolkata"), ("bangalore", "kolkata"), ("beijing", "shanghai"), ("san_francisco", "los_angeles"), ("seattle", "los_angeles"), ("boston", "new_york"), ("washington", "new_york"), ("miami", "new_york"), ("dallas", "chicago"), ("houston", "chicago"), ("munich", "berlin"), ("frankfurt", "berlin"), ("barcelona", "madrid"), ("milan", "rome"), ("osaka", "tokyo"), ("kyoto", "tokyo"), ("melbourne", "melbourne"), ("abu_dhabi", "dubai"), ("riyadh", "riyadh")];
-    let city = city_aliases.iter().find(|(a, _)| *a == city).map(|(_, b)| b.to_string()).unwrap_or(city);
+    let city_aliases = [
+        ("bombay", "kolkata"),
+        ("mumbai", "kolkata"),
+        ("delhi", "kolkata"),
+        ("new_delhi", "kolkata"),
+        ("bangalore", "kolkata"),
+        ("beijing", "shanghai"),
+        ("san_francisco", "los_angeles"),
+        ("seattle", "los_angeles"),
+        ("boston", "new_york"),
+        ("washington", "new_york"),
+        ("miami", "new_york"),
+        ("dallas", "chicago"),
+        ("houston", "chicago"),
+        ("munich", "berlin"),
+        ("frankfurt", "berlin"),
+        ("barcelona", "madrid"),
+        ("milan", "rome"),
+        ("osaka", "tokyo"),
+        ("kyoto", "tokyo"),
+        ("melbourne", "melbourne"),
+        ("abu_dhabi", "dubai"),
+        ("riyadh", "riyadh"),
+    ];
+    let city = city_aliases
+        .iter()
+        .find(|(a, _)| *a == city)
+        .map(|(_, b)| b.to_string())
+        .unwrap_or(city);
     chrono_tz::TZ_VARIANTS
         .iter()
         .find(|z| z.name().rsplit('/').next().is_some_and(|c| c.eq_ignore_ascii_case(&city)))
@@ -80,7 +117,15 @@ pub fn parse_naive(s: &str) -> Result<NaiveDateTime> {
     if t.eq_ignore_ascii_case("now") {
         return Ok(Utc::now().naive_utc());
     }
-    for f in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d %I:%M %p", "%Y-%m-%d %I:%M%p", "%Y/%m/%d %H:%M"] {
+    for f in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d %I:%M%p",
+        "%Y/%m/%d %H:%M",
+    ] {
         if let Ok(d) = NaiveDateTime::parse_from_str(t, f) {
             return Ok(d);
         }
@@ -97,7 +142,17 @@ pub fn parse_date(s: &str) -> Result<NaiveDate> {
         "yesterday" => return Ok(today - Duration::days(1)),
         _ => {}
     }
-    for f in ["%Y-%m-%d", "%Y/%m/%d", "%d %B %Y", "%B %d, %Y", "%B %d %Y", "%d %b %Y", "%b %d, %Y", "%b %d %Y", "%Y%m%d"] {
+    for f in [
+        "%Y-%m-%d",
+        "%Y/%m/%d",
+        "%d %B %Y",
+        "%B %d, %Y",
+        "%B %d %Y",
+        "%d %b %Y",
+        "%b %d, %Y",
+        "%b %d %Y",
+        "%Y%m%d",
+    ] {
         if let Ok(d) = NaiveDate::parse_from_str(t, f) {
             return Ok(d);
         }
@@ -116,7 +171,11 @@ pub fn tools() -> Vec<Tool> {
             group: "datetime",
             description: "Current date and time (now/today), optionally in a timezone: IANA name, city or abbreviation.",
             keywords: "current date time now today what day what time clock timezone year month weekday",
-            params: vec![opt("timezone", Ty::Str, "e.g. America/New_York, Tokyo, IST (default: server's zone)")],
+            params: vec![opt(
+                "timezone",
+                Ty::Str,
+                "e.g. America/New_York, Tokyo, IST (default: server's zone)",
+            )],
             access: Access::Pure,
             run: now,
         },
@@ -138,7 +197,10 @@ pub fn tools() -> Vec<Tool> {
             group: "datetime",
             description: "Difference between two dates: years/months/days, total days, weeks and business days. Also age from a birth date.",
             keywords: "date difference days between how many days until since age weeks business days countdown",
-            params: vec![req("startDate", Ty::Str, "YYYY-MM-DD or 'today'"), req("endDate", Ty::Str, "YYYY-MM-DD or 'today'")],
+            params: vec![
+                req("startDate", Ty::Str, "YYYY-MM-DD or 'today'"),
+                req("endDate", Ty::Str, "YYYY-MM-DD or 'today'"),
+            ],
             access: Access::Pure,
             run: date_diff,
         },
@@ -163,7 +225,10 @@ pub fn tools() -> Vec<Tool> {
             group: "cron",
             description: "Explain a cron expression (5 or 6 fields) in plain English and list its next run times.",
             keywords: "cron expression schedule crontab explain next run job",
-            params: vec![req("expression", Ty::Str, "e.g. '0 9 * * MON-FRI'"), opt("timezone", Ty::Str, "zone for next runs (default server)")],
+            params: vec![
+                req("expression", Ty::Str, "e.g. '0 9 * * MON-FRI'"),
+                opt("timezone", Ty::Str, "zone for next runs (default server)"),
+            ],
             access: Access::Pure,
             run: cron_explain,
         },
@@ -208,11 +273,24 @@ fn convert_tz(_: &Ctx, a: &Args) -> Result<String> {
         d.with_timezone(&Utc)
     } else {
         let naive = parse_naive(&raw)?;
-        from.from_local_datetime(&naive).earliest().ok_or_else(|| anyhow!("{naive} does not exist in {} (skipped by a DST change)", from.name()))?.with_timezone(&Utc)
+        from.from_local_datetime(&naive)
+            .earliest()
+            .ok_or_else(|| {
+                anyhow!(
+                    "{naive} does not exist in {} (skipped by a DST change)",
+                    from.name()
+                )
+            })?
+            .with_timezone(&Utc)
     };
     let src = instant.with_timezone(&from);
-    let mut s = heading("Timezone Conversion") + &format!("From: {} ({})\n", long(&src), from.name());
-    for to in a.str("toTimezone")?.split(',').filter(|x| !x.trim().is_empty()) {
+    let mut s =
+        heading("Timezone Conversion") + &format!("From: {} ({})\n", long(&src), from.name());
+    for to in a
+        .str("toTimezone")?
+        .split(',')
+        .filter(|x| !x.trim().is_empty())
+    {
         let tz = parse_tz(to)?;
         let d = instant.with_timezone(&tz);
         let day = match (d.date_naive() - src.date_naive()).num_days() {
@@ -229,10 +307,14 @@ fn convert_tz(_: &Ctx, a: &Args) -> Result<String> {
 /// Calendar difference (y, m, d) from a ≤ b.
 fn ymd(a: NaiveDate, b: NaiveDate) -> (i32, u32, i64) {
     let mut months = (b.year() - a.year()) * 12 + b.month() as i32 - a.month() as i32;
-    if a.checked_add_months(Months::new(months.max(0) as u32)).is_some_and(|x| x > b) {
+    if a.checked_add_months(Months::new(months.max(0) as u32))
+        .is_some_and(|x| x > b)
+    {
         months -= 1;
     }
-    let anchor = a.checked_add_months(Months::new(months.max(0) as u32)).unwrap_or(a);
+    let anchor = a
+        .checked_add_months(Months::new(months.max(0) as u32))
+        .unwrap_or(a);
     ((months / 12), (months % 12) as u32, (b - anchor).num_days())
 }
 
@@ -270,7 +352,11 @@ fn date_diff(_: &Ctx, a: &Args) -> Result<String> {
         s.format("%A, %B %-d, %Y"),
         e.format("%A, %B %-d, %Y"),
         parts.join(", "),
-        if total < 0 { " (end is before start)" } else { "" },
+        if total < 0 {
+            " (end is before start)"
+        } else {
+            ""
+        },
         total.abs() / 7,
         total.abs() % 7,
         business_days(s, e),
@@ -284,7 +370,12 @@ fn date_add(_: &Ctx, a: &Args) -> Result<String> {
     let mut ops = Vec::new();
     let months = a.opt_i64("years")?.unwrap_or(0) * 12 + a.opt_i64("months")?.unwrap_or(0);
     if months != 0 {
-        d = if months > 0 { d.checked_add_months(Months::new(months as u32)) } else { d.checked_sub_months(Months::new((-months) as u32)) }.ok_or_else(|| anyhow!("date out of range"))?;
+        d = if months > 0 {
+            d.checked_add_months(Months::new(months as u32))
+        } else {
+            d.checked_sub_months(Months::new((-months) as u32))
+        }
+        .ok_or_else(|| anyhow!("date out of range"))?;
         ops.push(format!("{months:+} months"));
     }
     let days = a.opt_i64("weeks")?.unwrap_or(0) * 7 + a.opt_i64("days")?.unwrap_or(0);
@@ -313,7 +404,11 @@ fn date_add(_: &Ctx, a: &Args) -> Result<String> {
         "{}Start:  {}\nChange: {}\nResult: {}\nISO:    {}",
         heading("Date Arithmetic"),
         start.format("%A, %B %-d, %Y"),
-        if ops.is_empty() { "none".into() } else { ops.join(", ") },
+        if ops.is_empty() {
+            "none".into()
+        } else {
+            ops.join(", ")
+        },
         d.format("%A, %B %-d, %Y"),
         d.format("%Y-%m-%d")
     ))
@@ -333,7 +428,9 @@ struct Cron {
     last_dom: bool,
 }
 
-const MONTHS: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const MONTHS: [&str; 12] = [
+    "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+];
 const DAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
 fn field(spec: &str, lo: u32, hi: u32, names: &[&str], name_base: u32) -> Result<BTreeSet<u32>> {
@@ -342,12 +439,17 @@ fn field(spec: &str, lo: u32, hi: u32, names: &[&str], name_base: u32) -> Result
         if let Some(i) = names.iter().position(|n| s.starts_with(n)) {
             return Ok(i as u32 + name_base);
         }
-        s.parse::<u32>().map_err(|_| anyhow!("'{s}' is not valid in '{spec}'"))
+        s.parse::<u32>()
+            .map_err(|_| anyhow!("'{s}' is not valid in '{spec}'"))
     };
     let mut out = BTreeSet::new();
     for part in up.split(',') {
         let (range, step) = match part.split_once('/') {
-            Some((r, s)) => (r, s.parse::<u32>().map_err(|_| anyhow!("bad step in '{part}'"))?),
+            Some((r, s)) => (
+                r,
+                s.parse::<u32>()
+                    .map_err(|_| anyhow!("bad step in '{part}'"))?,
+            ),
             None => (part, 1),
         };
         if step == 0 {
@@ -379,7 +481,9 @@ impl Cron {
                 "@weekly" => vec!["0", "0", "*", "*", "0"],
                 "@daily" | "@midnight" => vec!["0", "0", "*", "*", "*"],
                 "@hourly" => vec!["0", "*", "*", "*", "*"],
-                _ => bail!("expected 5 or 6 fields: [second] minute hour day-of-month month day-of-week"),
+                _ => bail!(
+                    "expected 5 or 6 fields: [second] minute hour day-of-month month day-of-week"
+                ),
             },
             _ => p,
         };
@@ -398,10 +502,18 @@ impl Cron {
         }
         Ok((
             Cron {
-                sec: if secs { field(p[0], 0, 59, &[], 0)? } else { BTreeSet::from([0]) },
+                sec: if secs {
+                    field(p[0], 0, 59, &[], 0)?
+                } else {
+                    BTreeSet::from([0])
+                },
                 min: field(p[o], 0, 59, &[], 0)?,
                 hour: field(p[o + 1], 0, 23, &[], 0)?,
-                dom: if last_dom { BTreeSet::new() } else { field(dom_s, 1, 31, &[], 0)? },
+                dom: if last_dom {
+                    BTreeSet::new()
+                } else {
+                    field(dom_s, 1, 31, &[], 0)?
+                },
                 month: field(p[o + 3], 1, 12, &MONTHS, 1)?,
                 dow,
                 dom_any: matches!(dom_s, "*" | "?"),
@@ -416,7 +528,11 @@ impl Cron {
         if !self.month.contains(&d.month()) {
             return false;
         }
-        let dom_ok = if self.last_dom { (d + Duration::days(1)).month() != d.month() } else { self.dom.contains(&d.day()) };
+        let dom_ok = if self.last_dom {
+            (d + Duration::days(1)).month() != d.month()
+        } else {
+            self.dom.contains(&d.day())
+        };
         let dow_ok = self.dow.contains(&d.weekday().num_days_from_sunday());
         // Vixie cron: when both are restricted, either may match.
         match (self.dom_any && !self.last_dom, self.dow_any) {
@@ -460,11 +576,19 @@ fn describe_set(s: &BTreeSet<u32>, lo: u32, hi: u32, unit: &str, names: Option<&
     let v: Vec<u32> = s.iter().copied().collect();
     if v.len() > 2 {
         let step = v[1] - v[0];
-        if v.windows(2).all(|w| w[1] - w[0] == step) && step > 1 && v[0] == lo && *v.last().unwrap() + step > hi {
+        if v.windows(2).all(|w| w[1] - w[0] == step)
+            && step > 1
+            && v[0] == lo
+            && *v.last().unwrap() + step > hi
+        {
             return format!("every {step} {unit}s");
         }
         if step == 1 && v.windows(2).all(|w| w[1] - w[0] == 1) {
-            let n = |x: u32| names.map(|ns| ns[(x - if unit == "month" { 1 } else { 0 }) as usize].to_string()).unwrap_or(x.to_string());
+            let n = |x: u32| {
+                names
+                    .map(|ns| ns[(x - if unit == "month" { 1 } else { 0 }) as usize].to_string())
+                    .unwrap_or(x.to_string())
+            };
             return format!("{unit}s {}–{}", n(v[0]), n(*v.last().unwrap()));
         }
     }
@@ -476,11 +600,35 @@ fn describe_set(s: &BTreeSet<u32>, lo: u32, hi: u32, unit: &str, names: Option<&
         }
         None => x.to_string(),
     };
-    format!("{unit} {}", v.iter().map(label).collect::<Vec<_>>().join(", "))
+    format!(
+        "{unit} {}",
+        v.iter().map(label).collect::<Vec<_>>().join(", ")
+    )
 }
 
-const DAY_NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAY_NAMES: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 fn cron_explain(_: &Ctx, a: &Args) -> Result<String> {
     let expr = a.str("expression")?.trim().to_string();
@@ -490,15 +638,25 @@ fn cron_explain(_: &Ctx, a: &Args) -> Result<String> {
     let when = if c.hour.len() == 1 && c.min.len() == 1 && c.sec.len() == 1 {
         let (h, m) = (*c.hour.first().unwrap(), *c.min.first().unwrap());
         let t = NaiveTime::from_hms_opt(h, m, *c.sec.first().unwrap()).unwrap();
-        format!("at {}", t.format(if secs { "%-I:%M:%S %p" } else { "%-I:%M %p" }))
+        format!(
+            "at {}",
+            t.format(if secs { "%-I:%M:%S %p" } else { "%-I:%M %p" })
+        )
     } else {
         let mut parts = Vec::new();
         if secs && c.sec.len() != 1 {
             parts.push(describe_set(&c.sec, 0, 59, "second", None));
         }
-        parts.push(if c.min.len() == 1 { format!("at minute {}", c.min.first().unwrap()) } else { describe_set(&c.min, 0, 59, "minute", None) });
+        parts.push(if c.min.len() == 1 {
+            format!("at minute {}", c.min.first().unwrap())
+        } else {
+            describe_set(&c.min, 0, 59, "minute", None)
+        });
         if c.hour.len() != 24 {
-            parts.push(format!("during {}", describe_set(&c.hour, 0, 23, "hour", None)));
+            parts.push(format!(
+                "during {}",
+                describe_set(&c.hour, 0, 23, "hour", None)
+            ));
         }
         parts.join(", ")
     };
@@ -506,18 +664,38 @@ fn cron_explain(_: &Ctx, a: &Args) -> Result<String> {
     if c.last_dom {
         days.push("on the last day of the month".to_string());
     } else if !c.dom_any {
-        days.push(format!("on {}", describe_set(&c.dom, 1, 31, "day-of-month", None)));
+        days.push(format!(
+            "on {}",
+            describe_set(&c.dom, 1, 31, "day-of-month", None)
+        ));
     }
     if !c.dow_any {
-        days.push(format!("{}on {}", if days.is_empty() { "" } else { "or " }, describe_set(&c.dow, 0, 6, "weekday", Some(&DAY_NAMES))));
+        days.push(format!(
+            "{}on {}",
+            if days.is_empty() { "" } else { "or " },
+            describe_set(&c.dow, 0, 6, "weekday", Some(&DAY_NAMES))
+        ));
     }
     if c.month.len() != 12 {
-        days.push(format!("in {}", describe_set(&c.month, 1, 12, "month", Some(&MONTH_NAMES))));
+        days.push(format!(
+            "in {}",
+            describe_set(&c.month, 1, 12, "month", Some(&MONTH_NAMES))
+        ));
     }
     let now = Utc::now().with_timezone(&tz).naive_local();
     let runs = c.next_runs(now, 5);
     let mut s = heading("Cron Expression")
-        + &format!("Expression: {expr}\nFormat: {}\n\nMeaning: runs {when}{}{}\n\nNext runs ({}):\n", if secs { "6-field (with seconds)" } else { "5-field (standard)" }, if days.is_empty() { ", every day" } else { " " }, days.join(" "), tz.name());
+        + &format!(
+            "Expression: {expr}\nFormat: {}\n\nMeaning: runs {when}{}{}\n\nNext runs ({}):\n",
+            if secs {
+                "6-field (with seconds)"
+            } else {
+                "5-field (standard)"
+            },
+            if days.is_empty() { ", every day" } else { " " },
+            days.join(" "),
+            tz.name()
+        );
     if runs.is_empty() {
         s += "  none within the next 8 years (impossible date?)";
     }
@@ -541,7 +719,10 @@ fn parse_time_of_day(s: &str) -> Option<(u32, u32)> {
     let at = s.find(" at ").map(|i| &s[i + 4..]).unwrap_or(s);
     for c in re.captures_iter(at) {
         let mut h: u32 = c[1].parse().ok()?;
-        let m: u32 = c.get(2).map(|m| m.as_str().parse().unwrap_or(0)).unwrap_or(0);
+        let m: u32 = c
+            .get(2)
+            .map(|m| m.as_str().parse().unwrap_or(0))
+            .unwrap_or(0);
         let ampm = c.get(3).map(|x| x.as_str().to_lowercase());
         if c.get(2).is_none() && ampm.is_none() && !s.contains(" at ") {
             continue;
@@ -561,47 +742,122 @@ fn parse_time_of_day(s: &str) -> Option<(u32, u32)> {
 fn cron_build(_: &Ctx, a: &Args) -> Result<String> {
     let desc = a.str("description")?;
     let l = desc.trim().to_lowercase();
-    let num = |re: &str| regex::Regex::new(re).unwrap().captures(&l).and_then(|c| c[1].parse::<u32>().ok());
+    let num = |re: &str| {
+        regex::Regex::new(re)
+            .unwrap()
+            .captures(&l)
+            .and_then(|c| c[1].parse::<u32>().ok())
+    };
     let (h, m) = parse_time_of_day(&l).unwrap_or((0, 0));
-    let day_list: Vec<u32> = DAY_NAMES.iter().enumerate().filter(|(_, d)| l.contains(&d[..3].to_lowercase())).map(|(i, _)| i as u32).collect();
+    let day_list: Vec<u32> = DAY_NAMES
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| l.contains(&d[..3].to_lowercase()))
+        .map(|(i, _)| i as u32)
+        .collect();
     let (cron, meaning) = if let Some(n) = num(r"every\s+(\d+)\s*s(ec(ond)?s?)?\b") {
-        (format!("*/{n} * * * * *"), format!("every {n} seconds (6-field format)"))
+        (
+            format!("*/{n} * * * * *"),
+            format!("every {n} seconds (6-field format)"),
+        )
     } else if let Some(n) = num(r"every\s+(\d+)\s*m(in(ute)?s?)?\b") {
         (format!("*/{n} * * * *"), format!("every {n} minutes"))
     } else if let Some(n) = num(r"every\s+(\d+)\s*h(ours?|rs?)?\b") {
-        (format!("{m} */{n} * * *"), format!("every {n} hours at minute {m}"))
+        (
+            format!("{m} */{n} * * *"),
+            format!("every {n} hours at minute {m}"),
+        )
     } else if l.contains("every minute") {
         ("* * * * *".into(), "every minute".into())
     } else if l.contains("every hour") || l == "hourly" {
         (format!("{m} * * * *"), format!("every hour at minute {m}"))
-    } else if let Some(d) = num(r"(?:on the |on day )?(\d{1,2})(?:st|nd|rd|th)?(?: day)? of (?:every|each|the) month").or_else(|| if l.contains("monthly") { num(r"(\d{1,2})(?:st|nd|rd|th)").or(Some(1)) } else { None }) {
-        (format!("{m} {h} {d} * *"), format!("day {d} of every month at {h:02}:{m:02}"))
+    } else if let Some(d) =
+        num(r"(?:on the |on day )?(\d{1,2})(?:st|nd|rd|th)?(?: day)? of (?:every|each|the) month")
+            .or_else(|| {
+                if l.contains("monthly") {
+                    num(r"(\d{1,2})(?:st|nd|rd|th)").or(Some(1))
+                } else {
+                    None
+                }
+            })
+    {
+        (
+            format!("{m} {h} {d} * *"),
+            format!("day {d} of every month at {h:02}:{m:02}"),
+        )
     } else if l.contains("first") && l.contains("month") {
-        (format!("{m} {h} 1 * *"), format!("the 1st of every month at {h:02}:{m:02}"))
+        (
+            format!("{m} {h} 1 * *"),
+            format!("the 1st of every month at {h:02}:{m:02}"),
+        )
     } else if l.contains("last day") && l.contains("month") {
-        (format!("{m} {h} L * *"), format!("the last day of every month at {h:02}:{m:02} (L needs Quartz/cronie; else use 28-31 with a script check)"))
-    } else if l.contains("weekday") || l.contains("business day") || l.contains("mon-fri") || l.contains("monday to friday") {
-        (format!("{m} {h} * * 1-5"), format!("Monday–Friday at {h:02}:{m:02}"))
+        (
+            format!("{m} {h} L * *"),
+            format!(
+                "the last day of every month at {h:02}:{m:02} (L needs Quartz/cronie; else use 28-31 with a script check)"
+            ),
+        )
+    } else if l.contains("weekday")
+        || l.contains("business day")
+        || l.contains("mon-fri")
+        || l.contains("monday to friday")
+    {
+        (
+            format!("{m} {h} * * 1-5"),
+            format!("Monday–Friday at {h:02}:{m:02}"),
+        )
     } else if l.contains("weekend") {
-        (format!("{m} {h} * * 0,6"), format!("Saturday and Sunday at {h:02}:{m:02}"))
+        (
+            format!("{m} {h} * * 0,6"),
+            format!("Saturday and Sunday at {h:02}:{m:02}"),
+        )
     } else if !day_list.is_empty() {
         let names: Vec<&str> = day_list.iter().map(|d| DAY_NAMES[*d as usize]).collect();
-        (format!("{m} {h} * * {}", day_list.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")), format!("every {} at {h:02}:{m:02}", names.join(", ")))
+        (
+            format!(
+                "{m} {h} * * {}",
+                day_list
+                    .iter()
+                    .map(|d| d.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            format!("every {} at {h:02}:{m:02}", names.join(", ")),
+        )
     } else if l.contains("weekly") || l.contains("every week") {
-        (format!("{m} {h} * * 1"), format!("every Monday at {h:02}:{m:02}"))
+        (
+            format!("{m} {h} * * 1"),
+            format!("every Monday at {h:02}:{m:02}"),
+        )
     } else if l.contains("yearly") || l.contains("annually") || l.contains("every year") {
-        (format!("{m} {h} 1 1 *"), format!("January 1st at {h:02}:{m:02}"))
-    } else if l.contains("daily") || l.contains("every day") || l.contains("noon") || l.contains("midnight") || parse_time_of_day(&l).is_some() {
-        (format!("{m} {h} * * *"), format!("every day at {h:02}:{m:02}"))
+        (
+            format!("{m} {h} 1 1 *"),
+            format!("January 1st at {h:02}:{m:02}"),
+        )
+    } else if l.contains("daily")
+        || l.contains("every day")
+        || l.contains("noon")
+        || l.contains("midnight")
+        || parse_time_of_day(&l).is_some()
+    {
+        (
+            format!("{m} {h} * * *"),
+            format!("every day at {h:02}:{m:02}"),
+        )
     } else {
-        bail!("could not understand '{desc}'. Try: 'every 5 minutes', 'every 2 hours', 'daily at 9am', 'weekdays at 8:30am', 'every Monday and Thursday at 18:00', 'monthly on the 15th at noon'");
+        bail!(
+            "could not understand '{desc}'. Try: 'every 5 minutes', 'every 2 hours', 'daily at 9am', 'weekdays at 8:30am', 'every Monday and Thursday at 18:00', 'monthly on the 15th at noon'"
+        );
     };
     let (c, _) = Cron::parse(&cron)?;
     let next = c.next_runs(Utc::now().with_timezone(&local_tz()).naive_local(), 3);
     Ok(format!(
         "{}Description: {desc}\nCron: {cron}\nMeaning: {meaning}\nNext runs: {}",
         heading("Cron Expression"),
-        next.iter().map(|t| t.format("%a %Y-%m-%d %H:%M").to_string()).collect::<Vec<_>>().join("; ")
+        next.iter()
+            .map(|t| t.format("%a %Y-%m-%d %H:%M").to_string())
+            .collect::<Vec<_>>()
+            .join("; ")
     ))
 }
 
@@ -619,24 +875,58 @@ mod tests {
         assert_eq!(parse_tz("Tokyo").unwrap().name(), "Asia/Tokyo");
         assert_eq!(parse_tz("new york").unwrap().name(), "America/New_York");
         assert_eq!(parse_tz("IST").unwrap().name(), "Asia/Kolkata");
-        let c = run(convert_tz, json!({"dateTime": "2025-07-01T09:00", "fromTimezone": "America/New_York", "toTimezone": "Asia/Tokyo, UTC"}));
-        assert!(c.contains("10:00:00 PM JST") && c.contains("1:00:00 PM UTC"), "{c}");
-        let d = run(date_diff, json!({"startDate": "2000-02-29", "endDate": "2025-03-01"}));
-        assert!(d.contains("25 years, 1 day") && d.contains("Total days: 9132"), "{d}");
+        let c = run(
+            convert_tz,
+            json!({"dateTime": "2025-07-01T09:00", "fromTimezone": "America/New_York", "toTimezone": "Asia/Tokyo, UTC"}),
+        );
+        assert!(
+            c.contains("10:00:00 PM JST") && c.contains("1:00:00 PM UTC"),
+            "{c}"
+        );
+        let d = run(
+            date_diff,
+            json!({"startDate": "2000-02-29", "endDate": "2025-03-01"}),
+        );
+        assert!(
+            d.contains("25 years, 1 day") && d.contains("Total days: 9132"),
+            "{d}"
+        );
         assert!(run(date_add, json!({"date": "2025-01-31", "months": 1})).contains("2025-02-28"));
-        assert!(run(date_add, json!({"date": "2025-12-10", "business_days": 3})).contains("2025-12-15"));
+        assert!(
+            run(date_add, json!({"date": "2025-12-10", "business_days": 3})).contains("2025-12-15")
+        );
     }
 
     #[test]
     fn cron() {
         let (c, _) = Cron::parse("0 9 * * MON-FRI").unwrap();
-        let from = NaiveDate::from_ymd_opt(2025, 12, 12).unwrap().and_hms_opt(10, 0, 0).unwrap(); // Friday
+        let from = NaiveDate::from_ymd_opt(2025, 12, 12)
+            .unwrap()
+            .and_hms_opt(10, 0, 0)
+            .unwrap(); // Friday
         assert_eq!(c.next_runs(from, 1)[0].to_string(), "2025-12-15 09:00:00");
         let (c, _) = Cron::parse("0 0 L * *").unwrap();
         assert_eq!(c.next_runs(from, 1)[0].to_string(), "2025-12-31 00:00:00");
-        assert!(run(cron_explain, json!({"expression": "*/15 * * * *"})).contains("every 15 minutes"));
-        assert!(run(cron_build, json!({"description": "weekdays at 8:30am"})).contains("Cron: 30 8 * * 1-5"));
-        assert!(run(cron_build, json!({"description": "every Monday and Thursday at 6pm"})).contains("Cron: 0 18 * * 1,4"));
-        assert!(run(cron_build, json!({"description": "monthly on the 15th at noon"})).contains("Cron: 0 12 15 * *"));
+        assert!(
+            run(cron_explain, json!({"expression": "*/15 * * * *"})).contains("every 15 minutes")
+        );
+        assert!(
+            run(cron_build, json!({"description": "weekdays at 8:30am"}))
+                .contains("Cron: 30 8 * * 1-5")
+        );
+        assert!(
+            run(
+                cron_build,
+                json!({"description": "every Monday and Thursday at 6pm"})
+            )
+            .contains("Cron: 0 18 * * 1,4")
+        );
+        assert!(
+            run(
+                cron_build,
+                json!({"description": "monthly on the 15th at noon"})
+            )
+            .contains("Cron: 0 12 15 * *")
+        );
     }
 }

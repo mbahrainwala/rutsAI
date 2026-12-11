@@ -3,15 +3,17 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
 use openvino_genai_sys::Api;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{ChatMessage, Device, EngineOptions, GenParams, GenStats, Image, ModelKind, Pipeline, ToolCall};
+use super::{
+    ChatMessage, Device, EngineOptions, GenParams, GenStats, Image, ModelKind, Pipeline, ToolCall,
+};
 
 #[derive(Debug)]
 pub enum Event {
@@ -21,7 +23,12 @@ pub enum Event {
     /// The model called a built-in tool (the agent loop runs it).
     ToolCall(ToolCall),
     /// A built-in tool finished; `output` is what the model sees.
-    ToolResult { id: String, name: String, ok: bool, output: String },
+    ToolResult {
+        id: String,
+        name: String,
+        ok: bool,
+        output: String,
+    },
     /// The model called tools defined by an API client: the client runs them.
     ClientToolCalls(Vec<ToolCall>),
     Done(GenStats),
@@ -82,7 +89,10 @@ impl Engine {
 
     /// The model currently loaded, and the device it runs on.
     pub fn loaded(&self) -> Option<(String, Device)> {
-        self.loaded.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.loaded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn loaded_model(&self) -> Option<String> {
@@ -93,7 +103,11 @@ impl Engine {
     /// Queued behind any running generation.
     pub fn unload(&self, model_id: Option<&str>) {
         let (tx, rx) = mpsc::channel();
-        if self.tx.send(Job::Unload(model_id.map(str::to_string), tx)).is_ok() {
+        if self
+            .tx
+            .send(Job::Unload(model_id.map(str::to_string), tx))
+            .is_ok()
+        {
             let _ = rx.recv();
         }
     }
@@ -119,20 +133,36 @@ impl Engine {
             events: etx,
         };
         if let Err(mpsc::SendError(Job::Generate(job))) = self.tx.send(Job::Generate(job)) {
-            let _ = job.events.send(Event::Error("engine thread has stopped".into()));
+            let _ = job
+                .events
+                .send(Event::Error("engine thread has stopped".into()));
         }
-        Request { events: erx, cancel }
+        Request {
+            events: erx,
+            cancel,
+        }
     }
 }
 
-fn run(api: &Api, opts: &EngineOptions, rx: mpsc::Receiver<Job>, slot: &Mutex<Option<(String, Device)>>) {
+fn run(
+    api: &Api,
+    opts: &EngineOptions,
+    rx: mpsc::Receiver<Job>,
+    slot: &Mutex<Option<(String, Device)>>,
+) {
     let mut loaded: Option<((String, Device), Pipeline)> = None;
-    let set_slot = |v: Option<(String, Device)>| *slot.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    let set_slot =
+        |v: Option<(String, Device)>| *slot.lock().unwrap_or_else(|e| e.into_inner()) = v;
     for job in rx {
         let job = match job {
             Job::Generate(j) => j,
             Job::Unload(id, done) => {
-                if id.is_none() || loaded.as_ref().map(|((l, _), _)| Some(l) == id.as_ref()).unwrap_or(false) {
+                if id.is_none()
+                    || loaded
+                        .as_ref()
+                        .map(|((l, _), _)| Some(l) == id.as_ref())
+                        .unwrap_or(false)
+                {
                     loaded = None;
                     set_slot(None);
                 }
@@ -164,7 +194,9 @@ fn run(api: &Api, opts: &EngineOptions, rx: mpsc::Receiver<Job>, slot: &Mutex<Op
                 Ok(p) => {
                     let secs = started.elapsed().as_secs_f32();
                     tracing::info!(model = %t.model_id, device = %t.device, secs, "model loaded");
-                    let _ = job.events.send(Event::Status(format!("Model ready ({secs:.1}s)")));
+                    let _ = job
+                        .events
+                        .send(Event::Status(format!("Model ready ({secs:.1}s)")));
                     loaded = Some((key.clone(), p));
                     set_slot(Some(key));
                 }
@@ -175,9 +207,16 @@ fn run(api: &Api, opts: &EngineOptions, rx: mpsc::Receiver<Job>, slot: &Mutex<Op
             }
         }
         let (_, pipe) = loaded.as_mut().expect("model loaded");
-        let res: Result<GenStats> = pipe.generate(&job.messages, &job.images, job.tools.as_deref(), &job.params, &mut |chunk| {
-            !job.cancel.load(Ordering::Relaxed) && job.events.send(Event::Token(chunk.to_string())).is_ok()
-        });
+        let res: Result<GenStats> = pipe.generate(
+            &job.messages,
+            &job.images,
+            job.tools.as_deref(),
+            &job.params,
+            &mut |chunk| {
+                !job.cancel.load(Ordering::Relaxed)
+                    && job.events.send(Event::Token(chunk.to_string())).is_ok()
+            },
+        );
         let _ = job.events.send(match res {
             Ok(stats) => Event::Done(stats),
             Err(e) => Event::Error(format!("{e:#}")),

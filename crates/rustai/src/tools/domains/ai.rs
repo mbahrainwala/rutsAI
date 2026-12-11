@@ -11,12 +11,146 @@ use super::util::{clip, heading};
 use crate::tools::{Access, Args, Ctx, Tool, Ty, fmt_sig, opt, req};
 
 const STOP_EN: &[&str] = &[
-    "the", "a", "an", "and", "or", "but", "if", "then", "else", "when", "at", "by", "for", "with", "about", "against", "between", "into", "through", "during", "before", "after", "above",
-    "below", "to", "from", "up", "down", "in", "out", "on", "off", "over", "under", "again", "further", "once", "is", "am", "are", "was", "were", "be", "been", "being", "have", "has", "had",
-    "having", "do", "does", "did", "doing", "this", "that", "these", "those", "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your", "yours", "yourself", "he", "him",
-    "his", "himself", "she", "her", "hers", "herself", "it", "its", "itself", "they", "them", "their", "theirs", "themselves", "what", "which", "who", "whom", "whose", "of", "as", "not", "no",
-    "nor", "so", "than", "too", "very", "can", "will", "just", "should", "now", "also", "any", "all", "some", "such", "only", "own", "same", "there", "here", "would", "could", "may", "might",
-    "must", "shall", "one", "two", "how", "why", "where", "each", "more", "most", "other", "many", "much", "well", "even", "like", "get", "got", "make", "made", "use", "used",
+    "the",
+    "a",
+    "an",
+    "and",
+    "or",
+    "but",
+    "if",
+    "then",
+    "else",
+    "when",
+    "at",
+    "by",
+    "for",
+    "with",
+    "about",
+    "against",
+    "between",
+    "into",
+    "through",
+    "during",
+    "before",
+    "after",
+    "above",
+    "below",
+    "to",
+    "from",
+    "up",
+    "down",
+    "in",
+    "out",
+    "on",
+    "off",
+    "over",
+    "under",
+    "again",
+    "further",
+    "once",
+    "is",
+    "am",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "being",
+    "have",
+    "has",
+    "had",
+    "having",
+    "do",
+    "does",
+    "did",
+    "doing",
+    "this",
+    "that",
+    "these",
+    "those",
+    "i",
+    "me",
+    "my",
+    "myself",
+    "we",
+    "our",
+    "ours",
+    "ourselves",
+    "you",
+    "your",
+    "yours",
+    "yourself",
+    "he",
+    "him",
+    "his",
+    "himself",
+    "she",
+    "her",
+    "hers",
+    "herself",
+    "it",
+    "its",
+    "itself",
+    "they",
+    "them",
+    "their",
+    "theirs",
+    "themselves",
+    "what",
+    "which",
+    "who",
+    "whom",
+    "whose",
+    "of",
+    "as",
+    "not",
+    "no",
+    "nor",
+    "so",
+    "than",
+    "too",
+    "very",
+    "can",
+    "will",
+    "just",
+    "should",
+    "now",
+    "also",
+    "any",
+    "all",
+    "some",
+    "such",
+    "only",
+    "own",
+    "same",
+    "there",
+    "here",
+    "would",
+    "could",
+    "may",
+    "might",
+    "must",
+    "shall",
+    "one",
+    "two",
+    "how",
+    "why",
+    "where",
+    "each",
+    "more",
+    "most",
+    "other",
+    "many",
+    "much",
+    "well",
+    "even",
+    "like",
+    "get",
+    "got",
+    "make",
+    "made",
+    "use",
+    "used",
 ];
 
 /// Words: letters/digits with inner apostrophes.
@@ -25,7 +159,11 @@ pub fn tokens(s: &str) -> Vec<String> {
     let mut cur = String::new();
     let ch: Vec<char> = s.chars().collect();
     for (i, &c) in ch.iter().enumerate() {
-        if c.is_alphanumeric() || ((c == '\'' || c == '’') && !cur.is_empty() && ch.get(i + 1).is_some_and(|n| n.is_alphanumeric())) {
+        if c.is_alphanumeric()
+            || ((c == '\'' || c == '’')
+                && !cur.is_empty()
+                && ch.get(i + 1).is_some_and(|n| n.is_alphanumeric()))
+        {
             cur.push(c);
         } else if !cur.is_empty() {
             out.push(std::mem::take(&mut cur));
@@ -38,12 +176,22 @@ pub fn tokens(s: &str) -> Vec<String> {
 }
 
 fn content_words(s: &str, min_len: usize) -> Vec<String> {
-    tokens(&s.to_lowercase()).into_iter().filter(|w| w.chars().count() >= min_len && !STOP_EN.contains(&w.as_str()) && !w.chars().all(|c| c.is_ascii_digit())).collect()
+    tokens(&s.to_lowercase())
+        .into_iter()
+        .filter(|w| {
+            w.chars().count() >= min_len
+                && !STOP_EN.contains(&w.as_str())
+                && !w.chars().all(|c| c.is_ascii_digit())
+        })
+        .collect()
 }
 
 /// Sentence split on . ! ? followed by whitespace + capital/quote, keeping common abbreviations together.
 pub fn sentences(text: &str) -> Vec<String> {
-    let abbrev = ["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "inc", "ltd", "fig", "no"];
+    let abbrev = [
+        "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "inc", "ltd",
+        "fig", "no",
+    ];
     let ch: Vec<char> = text.trim().chars().collect();
     let mut out = Vec::new();
     let mut start = 0;
@@ -59,9 +207,22 @@ pub fn sentences(text: &str) -> Vec<String> {
             while k < ch.len() && ch[k].is_whitespace() {
                 k += 1;
             }
-            let next_ok = k >= ch.len() || ch[k].is_uppercase() || "\"'([“‘".contains(ch[k]) || ch[k].is_numeric();
-            let word: String = ch[start..i].iter().rev().take_while(|c| !c.is_whitespace()).collect::<String>().chars().rev().collect::<String>().to_lowercase();
-            let is_abbrev = ch[i] == '.' && (abbrev.contains(&word.as_str()) || (word.chars().count() == 1 && word.chars().all(char::is_alphabetic)));
+            let next_ok = k >= ch.len()
+                || ch[k].is_uppercase()
+                || "\"'([“‘".contains(ch[k])
+                || ch[k].is_numeric();
+            let word: String = ch[start..i]
+                .iter()
+                .rev()
+                .take_while(|c| !c.is_whitespace())
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect::<String>()
+                .to_lowercase();
+            let is_abbrev = ch[i] == '.'
+                && (abbrev.contains(&word.as_str())
+                    || (word.chars().count() == 1 && word.chars().all(char::is_alphabetic)));
             if (ws || j >= ch.len()) && next_ok && !is_abbrev {
                 let s: String = ch[start..j].iter().collect();
                 if !s.trim().is_empty() {
@@ -94,7 +255,11 @@ pub fn estimate_tokens(text: &str, chars_per_token: f64) -> usize {
     let mut punct = 0usize;
     for c in text.chars() {
         let u = c as u32;
-        if (0x3040..=0x30FF).contains(&u) || (0x3400..=0x9FFF).contains(&u) || (0xAC00..=0xD7AF).contains(&u) || (0xF900..=0xFAFF).contains(&u) {
+        if (0x3040..=0x30FF).contains(&u)
+            || (0x3400..=0x9FFF).contains(&u)
+            || (0xAC00..=0xD7AF).contains(&u)
+            || (0xF900..=0xFAFF).contains(&u)
+        {
             cjk += 1;
         } else if c.is_ascii_punctuation() {
             punct += 1;
@@ -113,7 +278,10 @@ pub fn tools() -> Vec<Tool> {
             group: "ai",
             description: "Estimate LLM token count for text (gpt, claude, llama, qwen, mistral, phi, gemma families); handles CJK and code. Heuristic, ±10–20%.",
             keywords: "count tokens estimate token length context window llm prompt size",
-            params: vec![req("text", Ty::Str, "the text"), opt("model", Ty::Str, "model family (default gpt)")],
+            params: vec![
+                req("text", Ty::Str, "the text"),
+                opt("model", Ty::Str, "model family (default gpt)"),
+            ],
             access: Access::Pure,
             run: count_tokens,
         },
@@ -125,8 +293,17 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("text", Ty::Str, "the text"),
                 req("chunkSize", Ty::Int, "chunk size in the unit"),
-                opt("overlap", Ty::Int, "overlap in the unit (default 10% of size)"),
-                opt("unit", Ty::Str, "unit").one_of(&["words", "characters", "sentences", "tokens"]),
+                opt(
+                    "overlap",
+                    Ty::Int,
+                    "overlap in the unit (default 10% of size)",
+                ),
+                opt("unit", Ty::Str, "unit").one_of(&[
+                    "words",
+                    "characters",
+                    "sentences",
+                    "tokens",
+                ]),
             ],
             access: Access::Pure,
             run: chunk_text,
@@ -136,7 +313,11 @@ pub fn tools() -> Vec<Tool> {
             group: "ai",
             description: "Extract the most informative keywords and key phrases (bigrams) from text.",
             keywords: "keywords key phrases extract topics tags important words",
-            params: vec![req("text", Ty::Str, "the text"), opt("topN", Ty::Int, "how many (default 10)"), opt("minLen", Ty::Int, "minimum word length (default 3)")],
+            params: vec![
+                req("text", Ty::Str, "the text"),
+                opt("topN", Ty::Int, "how many (default 10)"),
+                opt("minLen", Ty::Int, "minimum word length (default 3)"),
+            ],
             access: Access::Pure,
             run: extract_keywords,
         },
@@ -148,7 +329,13 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("text1", Ty::Str, "first text"),
                 req("text2", Ty::Str, "second text"),
-                opt("algorithm", Ty::Str, "algorithm (default all)").one_of(&["cosine", "jaccard", "levenshtein", "shingle", "all"]),
+                opt("algorithm", Ty::Str, "algorithm (default all)").one_of(&[
+                    "cosine",
+                    "jaccard",
+                    "levenshtein",
+                    "shingle",
+                    "all",
+                ]),
             ],
             access: Access::Pure,
             run: text_similarity,
@@ -167,7 +354,10 @@ pub fn tools() -> Vec<Tool> {
             group: "ai",
             description: "Extractive summary: the N most representative sentences (TextRank-style), in original order.",
             keywords: "summarize extractive summary key sentences tldr shorten",
-            params: vec![req("text", Ty::Str, "the text"), opt("topN", Ty::Int, "sentences to keep (default 5)")],
+            params: vec![
+                req("text", Ty::Str, "the text"),
+                opt("topN", Ty::Int, "sentences to keep (default 5)"),
+            ],
             access: Access::Pure,
             run: extract_sentences,
         },
@@ -179,7 +369,14 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("vector1", Ty::Str, "comma-separated numbers"),
                 req("vector2", Ty::Str, "comma-separated numbers"),
-                opt("method", Ty::Str, "method (default all)").one_of(&["cosine", "euclidean", "manhattan", "dot", "pearson", "all"]),
+                opt("method", Ty::Str, "method (default all)").one_of(&[
+                    "cosine",
+                    "euclidean",
+                    "manhattan",
+                    "dot",
+                    "pearson",
+                    "all",
+                ]),
             ],
             access: Access::Pure,
             run: vector_similarity,
@@ -202,7 +399,12 @@ pub fn tools() -> Vec<Tool> {
                 req("query", Ty::Str, "query vector"),
                 req("candidates", Ty::Str, "one per line: 'label: 0.1,0.2,0.3'"),
                 opt("k", Ty::Int, "how many (default 5)"),
-                opt("metric", Ty::Str, "metric (default cosine)").one_of(&["cosine", "euclidean", "manhattan", "dot"]),
+                opt("metric", Ty::Str, "metric (default cosine)").one_of(&[
+                    "cosine",
+                    "euclidean",
+                    "manhattan",
+                    "dot",
+                ]),
             ],
             access: Access::Pure,
             run: vector_top_k,
@@ -212,7 +414,11 @@ pub fn tools() -> Vec<Tool> {
             group: "vectors",
             description: "Centroid (mean) of several vectors, plus each vector's distance to it.",
             keywords: "vector centroid mean average cluster center",
-            params: vec![req("vectors", Ty::Str, "one per line: '0.1,0.2' or 'label: 0.1,0.2'")],
+            params: vec![req(
+                "vectors",
+                Ty::Str,
+                "one per line: '0.1,0.2' or 'label: 0.1,0.2'",
+            )],
             access: Access::Pure,
             run: vector_centroid,
         },
@@ -221,7 +427,10 @@ pub fn tools() -> Vec<Tool> {
             group: "prompt",
             description: "Render a Mustache-style template: {{var}}, {{var|default}}, sections {{#var}}…{{/var}} (lists repeat, {{.}} = item) and {{^var}}…{{/var}}. Reports missing variables.",
             keywords: "prompt template render mustache variables placeholders fill",
-            params: vec![req("template", Ty::Str, "template text"), req("variables", Ty::Str, "JSON object or 'name=value' lines")],
+            params: vec![
+                req("template", Ty::Str, "template text"),
+                req("variables", Ty::Str, "JSON object or 'name=value' lines"),
+            ],
             access: Access::Pure,
             run: prompt_template,
         },
@@ -230,7 +439,10 @@ pub fn tools() -> Vec<Tool> {
             group: "prompt",
             description: "Infer a JSON Schema (2020-12) from example JSON; several examples in an array are merged (optional fields detected).",
             keywords: "json schema infer generate from example structured output",
-            params: vec![req("json", Ty::Str, "example object, or array of examples"), opt("title", Ty::Str, "schema title")],
+            params: vec![
+                req("json", Ty::Str, "example object, or array of examples"),
+                opt("title", Ty::Str, "schema title"),
+            ],
             access: Access::Pure,
             run: json_to_schema,
         },
@@ -255,9 +467,17 @@ pub fn tools() -> Vec<Tool> {
             description: "Trim a chat message list to a token budget: keep system messages and the newest messages that fit.",
             keywords: "fit context window trim messages token budget conversation history truncate",
             params: vec![
-                req("messagesJson", Ty::Str, "[{\"role\":…,\"content\":…}, …] oldest first"),
+                req(
+                    "messagesJson",
+                    Ty::Str,
+                    "[{\"role\":…,\"content\":…}, …] oldest first",
+                ),
                 req("budget", Ty::Int, "token budget"),
-                opt("minKeep", Ty::Int, "newest messages always kept (default 2)"),
+                opt(
+                    "minKeep",
+                    Ty::Int,
+                    "newest messages always kept (default 2)",
+                ),
             ],
             access: Access::Pure,
             run: fit_to_context,
@@ -304,11 +524,17 @@ fn chunk_text(_: &Ctx, a: &Args) -> Result<String> {
         bail!("chunkSize must be at least 1");
     }
     let size = size as usize;
-    let overlap = a.opt_i64("overlap")?.map(|o| o.max(0) as usize).unwrap_or(size / 10);
+    let overlap = a
+        .opt_i64("overlap")?
+        .map(|o| o.max(0) as usize)
+        .unwrap_or(size / 10);
     if overlap >= size {
         bail!("overlap must be smaller than chunkSize");
     }
-    let unit = a.opt_str("unit").unwrap_or_else(|| "words".into()).to_lowercase();
+    let unit = a
+        .opt_str("unit")
+        .unwrap_or_else(|| "words".into())
+        .to_lowercase();
     // Units are measured over sentence-aware pieces: whole sentences are packed into a chunk
     // until it would exceed `size`; long sentences are split by words.
     let measure = |s: &str| -> usize {
@@ -327,7 +553,11 @@ fn chunk_text(_: &Ctx, a: &Args) -> Result<String> {
             // Split an over-long sentence into word runs.
             let mut cur = String::new();
             for w in s.split_whitespace() {
-                let cand = if cur.is_empty() { w.to_string() } else { format!("{cur} {w}") };
+                let cand = if cur.is_empty() {
+                    w.to_string()
+                } else {
+                    format!("{cur} {w}")
+                };
                 if measure(&cand) > size && !cur.is_empty() {
                     pieces.push(std::mem::take(&mut cur));
                     cur = w.to_string();
@@ -365,7 +595,11 @@ fn chunk_text(_: &Ctx, a: &Args) -> Result<String> {
             bail!("more than 2,000 chunks; use a larger chunkSize");
         }
     }
-    let mut s = heading("Text Chunks") + &format!("Unit: {unit}, size {size}, overlap {overlap} → {} chunk(s)\n", chunks.len());
+    let mut s = heading("Text Chunks")
+        + &format!(
+            "Unit: {unit}, size {size}, overlap {overlap} → {} chunk(s)\n",
+            chunks.len()
+        );
     for (n, c) in chunks.iter().enumerate() {
         s += &format!("\n--- chunk {} ({} {unit}) ---\n{}\n", n + 1, measure(c), c);
     }
@@ -391,14 +625,27 @@ fn extract_keywords(_: &Ctx, a: &Args) -> Result<String> {
         // Adjacent content words in the original order form candidate phrases.
         let all = tokens(&s.to_lowercase());
         for p in all.windows(2) {
-            if p.iter().all(|w| w.chars().count() >= min && !STOP_EN.contains(&w.as_str()) && !w.chars().all(|c| c.is_ascii_digit())) {
+            if p.iter().all(|w| {
+                w.chars().count() >= min
+                    && !STOP_EN.contains(&w.as_str())
+                    && !w.chars().all(|c| c.is_ascii_digit())
+            }) {
                 *bigrams.entry(p.join(" ")).or_default() += 1;
             }
         }
     }
     let n = sents.len().max(1) as f64;
     // TF weighted by spread across sentences (rewards terms that recur through the text).
-    let mut scored: Vec<(String, f64, usize)> = tf.iter().map(|(w, f)| (w.clone(), f * (1.0 + (df[w] as f64 / n)).ln().max(0.1) * (w.chars().count() as f64).ln(), *f as usize)).collect();
+    let mut scored: Vec<(String, f64, usize)> = tf
+        .iter()
+        .map(|(w, f)| {
+            (
+                w.clone(),
+                f * (1.0 + (df[w] as f64 / n)).ln().max(0.1) * (w.chars().count() as f64).ln(),
+                *f as usize,
+            )
+        })
+        .collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut phrases: Vec<_> = bigrams.into_iter().filter(|(_, c)| *c >= 2).collect();
     phrases.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -407,7 +654,15 @@ fn extract_keywords(_: &Ctx, a: &Args) -> Result<String> {
         s += &format!("{:>2}. {w} ({f}×)\n", i + 1);
     }
     if !phrases.is_empty() {
-        s += &format!("\nKey phrases: {}", phrases.iter().take(top.min(8)).map(|(p, c)| format!("{p} ({c}×)")).collect::<Vec<_>>().join(", "));
+        s += &format!(
+            "\nKey phrases: {}",
+            phrases
+                .iter()
+                .take(top.min(8))
+                .map(|(p, c)| format!("{p} ({c}×)"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -419,7 +674,9 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
     for i in 1..=a.len() {
         let mut cur = vec![i; b.len() + 1];
         for j in 1..=b.len() {
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            cur[j] = (prev[j] + 1)
+                .min(cur[j - 1] + 1)
+                .min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
         }
         prev = cur;
     }
@@ -428,7 +685,10 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
 
 fn text_similarity(_: &Ctx, a: &Args) -> Result<String> {
     let (t1, t2) = (a.str("text1")?, a.str("text2")?);
-    let algo = a.opt_str("algorithm").unwrap_or_else(|| "all".into()).to_lowercase();
+    let algo = a
+        .opt_str("algorithm")
+        .unwrap_or_else(|| "all".into())
+        .to_lowercase();
     let w1 = tokens(&t1.to_lowercase());
     let w2 = tokens(&t2.to_lowercase());
     let mut out = heading("Text Similarity");
@@ -439,14 +699,26 @@ fn text_similarity(_: &Ctx, a: &Args) -> Result<String> {
         w1.iter().for_each(|w| *f1.entry(w).or_default() += 1.0);
         w2.iter().for_each(|w| *f2.entry(w).or_default() += 1.0);
         let dot: f64 = f1.iter().map(|(k, v)| v * f2.get(k).unwrap_or(&0.0)).sum();
-        let n = f1.values().map(|v| v * v).sum::<f64>().sqrt() * f2.values().map(|v| v * v).sum::<f64>().sqrt();
-        out += &format!("Cosine (word frequency): {:.4}\n", if n == 0.0 { 0.0 } else { dot / n });
+        let n = f1.values().map(|v| v * v).sum::<f64>().sqrt()
+            * f2.values().map(|v| v * v).sum::<f64>().sqrt();
+        out += &format!(
+            "Cosine (word frequency): {:.4}\n",
+            if n == 0.0 { 0.0 } else { dot / n }
+        );
     }
     if want("jaccard") {
         let s1: HashSet<&String> = w1.iter().collect();
         let s2: HashSet<&String> = w2.iter().collect();
         let u = s1.union(&s2).count();
-        out += &format!("Jaccard (word sets): {:.4} ({} shared of {u} distinct words)\n", if u == 0 { 1.0 } else { s1.intersection(&s2).count() as f64 / u as f64 }, s1.intersection(&s2).count());
+        out += &format!(
+            "Jaccard (word sets): {:.4} ({} shared of {u} distinct words)\n",
+            if u == 0 {
+                1.0
+            } else {
+                s1.intersection(&s2).count() as f64 / u as f64
+            },
+            s1.intersection(&s2).count()
+        );
     }
     if want("levenshtein") {
         if t1.chars().count() * t2.chars().count() > 25_000_000 {
@@ -454,37 +726,137 @@ fn text_similarity(_: &Ctx, a: &Args) -> Result<String> {
         } else {
             let d = levenshtein(&t1, &t2);
             let m = t1.chars().count().max(t2.chars().count()).max(1);
-            out += &format!("Levenshtein: {d} edits (similarity {:.4})\n", 1.0 - d as f64 / m as f64);
+            out += &format!(
+                "Levenshtein: {d} edits (similarity {:.4})\n",
+                1.0 - d as f64 / m as f64
+            );
         }
     }
     if want("shingle") {
         let sh = |t: &str| -> HashSet<String> {
-            let c: Vec<char> = t.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ").chars().collect();
+            let c: Vec<char> = t
+                .to_lowercase()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .collect();
             c.windows(3).map(|w| w.iter().collect()).collect()
         };
         let (a1, a2) = (sh(&t1), sh(&t2));
         let u = a1.union(&a2).count();
-        out += &format!("Shingle (char 3-gram Jaccard): {:.4}\n", if u == 0 { 1.0 } else { a1.intersection(&a2).count() as f64 / u as f64 });
+        out += &format!(
+            "Shingle (char 3-gram Jaccard): {:.4}\n",
+            if u == 0 {
+                1.0
+            } else {
+                a1.intersection(&a2).count() as f64 / u as f64
+            }
+        );
     }
     out += "\n(1.0 = identical, 0.0 = nothing in common)";
     Ok(out)
 }
 
 const LANGS: &[(&str, &[&str])] = &[
-    ("English", &["the", "and", "of", "to", "in", "is", "that", "it", "for", "with", "as", "on", "be", "by", "this", "are", "was", "you", "have", "not"]),
-    ("Spanish", &["el", "la", "de", "que", "y", "en", "los", "las", "un", "una", "es", "por", "con", "para", "del", "se", "no", "lo", "como", "más"]),
-    ("French", &["le", "la", "de", "et", "les", "des", "un", "une", "est", "que", "pour", "dans", "sur", "avec", "ce", "du", "pas", "il", "je", "au"]),
-    ("German", &["der", "die", "das", "und", "ist", "den", "von", "zu", "mit", "ein", "eine", "auf", "im", "für", "auch", "dem", "nicht", "ich", "sie", "es"]),
-    ("Italian", &["il", "di", "e", "che", "è", "un", "una", "per", "con", "del", "della", "sono", "non", "gli", "alla", "le", "lo", "si", "ma", "anche"]),
-    ("Portuguese", &["o", "de", "que", "e", "do", "da", "em", "um", "para", "com", "não", "uma", "os", "no", "se", "na", "por", "mais", "as", "você"]),
-    ("Dutch", &["de", "het", "een", "van", "en", "is", "in", "op", "dat", "met", "voor", "te", "zijn", "aan", "door", "niet", "ik", "je", "ook", "maar"]),
-    ("Swedish", &["och", "att", "det", "som", "en", "på", "är", "av", "för", "med", "till", "den", "har", "inte", "om", "ett", "jag", "var", "men", "så"]),
-    ("Danish/Norwegian", &["og", "i", "at", "det", "en", "til", "er", "som", "på", "de", "med", "han", "af", "for", "ikke", "der", "var", "jeg", "et", "har"]),
-    ("Polish", &["i", "w", "nie", "na", "się", "z", "jest", "do", "że", "to", "jak", "ale", "co", "o", "od", "po", "tak", "są", "dla", "czy"]),
-    ("Turkish", &["ve", "bir", "bu", "da", "de", "için", "ile", "çok", "ne", "daha", "gibi", "olarak", "var", "ama", "en", "değil", "o", "mi", "kadar", "sonra"]),
-    ("Indonesian/Malay", &["yang", "dan", "di", "ini", "itu", "dengan", "untuk", "tidak", "dari", "dalam", "akan", "pada", "juga", "ke", "ada", "saya", "bisa", "kami", "atau", "oleh"]),
-    ("Romanian", &["și", "în", "de", "la", "cu", "nu", "pe", "o", "un", "care", "este", "să", "mai", "din", "pentru", "ce", "se", "sunt", "a", "fost"]),
-    ("Vietnamese", &["và", "của", "là", "có", "không", "được", "cho", "này", "các", "những", "một", "trong", "với", "người", "đã", "để", "khi", "từ", "như", "cũng"]),
+    (
+        "English",
+        &[
+            "the", "and", "of", "to", "in", "is", "that", "it", "for", "with", "as", "on", "be",
+            "by", "this", "are", "was", "you", "have", "not",
+        ],
+    ),
+    (
+        "Spanish",
+        &[
+            "el", "la", "de", "que", "y", "en", "los", "las", "un", "una", "es", "por", "con",
+            "para", "del", "se", "no", "lo", "como", "más",
+        ],
+    ),
+    (
+        "French",
+        &[
+            "le", "la", "de", "et", "les", "des", "un", "une", "est", "que", "pour", "dans", "sur",
+            "avec", "ce", "du", "pas", "il", "je", "au",
+        ],
+    ),
+    (
+        "German",
+        &[
+            "der", "die", "das", "und", "ist", "den", "von", "zu", "mit", "ein", "eine", "auf",
+            "im", "für", "auch", "dem", "nicht", "ich", "sie", "es",
+        ],
+    ),
+    (
+        "Italian",
+        &[
+            "il", "di", "e", "che", "è", "un", "una", "per", "con", "del", "della", "sono", "non",
+            "gli", "alla", "le", "lo", "si", "ma", "anche",
+        ],
+    ),
+    (
+        "Portuguese",
+        &[
+            "o", "de", "que", "e", "do", "da", "em", "um", "para", "com", "não", "uma", "os", "no",
+            "se", "na", "por", "mais", "as", "você",
+        ],
+    ),
+    (
+        "Dutch",
+        &[
+            "de", "het", "een", "van", "en", "is", "in", "op", "dat", "met", "voor", "te", "zijn",
+            "aan", "door", "niet", "ik", "je", "ook", "maar",
+        ],
+    ),
+    (
+        "Swedish",
+        &[
+            "och", "att", "det", "som", "en", "på", "är", "av", "för", "med", "till", "den", "har",
+            "inte", "om", "ett", "jag", "var", "men", "så",
+        ],
+    ),
+    (
+        "Danish/Norwegian",
+        &[
+            "og", "i", "at", "det", "en", "til", "er", "som", "på", "de", "med", "han", "af",
+            "for", "ikke", "der", "var", "jeg", "et", "har",
+        ],
+    ),
+    (
+        "Polish",
+        &[
+            "i", "w", "nie", "na", "się", "z", "jest", "do", "że", "to", "jak", "ale", "co", "o",
+            "od", "po", "tak", "są", "dla", "czy",
+        ],
+    ),
+    (
+        "Turkish",
+        &[
+            "ve", "bir", "bu", "da", "de", "için", "ile", "çok", "ne", "daha", "gibi", "olarak",
+            "var", "ama", "en", "değil", "o", "mi", "kadar", "sonra",
+        ],
+    ),
+    (
+        "Indonesian/Malay",
+        &[
+            "yang", "dan", "di", "ini", "itu", "dengan", "untuk", "tidak", "dari", "dalam", "akan",
+            "pada", "juga", "ke", "ada", "saya", "bisa", "kami", "atau", "oleh",
+        ],
+    ),
+    (
+        "Romanian",
+        &[
+            "și", "în", "de", "la", "cu", "nu", "pe", "o", "un", "care", "este", "să", "mai",
+            "din", "pentru", "ce", "se", "sunt", "a", "fost",
+        ],
+    ),
+    (
+        "Vietnamese",
+        &[
+            "và", "của", "là", "có", "không", "được", "cho", "này", "các", "những", "một", "trong",
+            "với", "người", "đã", "để", "khi", "từ", "như", "cũng",
+        ],
+    ),
 ];
 
 fn detect_language(_: &Ctx, a: &Args) -> Result<String> {
@@ -517,13 +889,20 @@ fn detect_language(_: &Ctx, a: &Args) -> Result<String> {
         bail!("no letters to analyse");
     }
     let mut sc: Vec<_> = scripts.into_iter().collect();
-    sc.sort_by(|a, b| b.1.cmp(&a.1));
+    sc.sort_by_key(|x| std::cmp::Reverse(x.1));
     let (script, count) = sc[0];
     let mut out = heading("Language Detection");
     if script != "Latin" {
         // Kana anywhere means Japanese even if Han dominates.
-        let lang = if sc.iter().any(|(s, _)| s.starts_with("Japanese")) { "Japanese (kana + kanji)" } else { script };
-        out += &format!("Language: {lang}\nConfidence: {:.0}% of letters in this script", count as f64 / letters as f64 * 100.0);
+        let lang = if sc.iter().any(|(s, _)| s.starts_with("Japanese")) {
+            "Japanese (kana + kanji)"
+        } else {
+            script
+        };
+        out += &format!(
+            "Language: {lang}\nConfidence: {:.0}% of letters in this script",
+            count as f64 / letters as f64 * 100.0
+        );
         if script.starts_with("Cyrillic") {
             let t = text.to_lowercase();
             let hint = if t.contains(['ї', 'є', 'і']) {
@@ -541,13 +920,25 @@ fn detect_language(_: &Ctx, a: &Args) -> Result<String> {
     }
     let ws: Vec<String> = tokens(&text.to_lowercase());
     let total = ws.len().max(1) as f64;
-    let mut scores: Vec<(&str, f64)> = LANGS.iter().map(|(l, m)| (*l, ws.iter().filter(|w| m.contains(&w.as_str())).count() as f64 / total)).collect();
+    let mut scores: Vec<(&str, f64)> = LANGS
+        .iter()
+        .map(|(l, m)| {
+            (
+                *l,
+                ws.iter().filter(|w| m.contains(&w.as_str())).count() as f64 / total,
+            )
+        })
+        .collect();
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     if scores[0].1 == 0.0 {
         out += "Language: unknown Latin-script language (no common words matched)";
         return Ok(out);
     }
-    let conf = if scores.len() > 1 && scores[0].1 > 0.0 { (scores[0].1 - scores[1].1) / scores[0].1 } else { 1.0 };
+    let conf = if scores.len() > 1 && scores[0].1 > 0.0 {
+        (scores[0].1 - scores[1].1) / scores[0].1
+    } else {
+        1.0
+    };
     let level = if ws.len() < 5 {
         "low (very short text)"
     } else if conf > 0.4 {
@@ -557,7 +948,10 @@ fn detect_language(_: &Ctx, a: &Args) -> Result<String> {
     } else {
         "low"
     };
-    out += &format!("Language: {}\nConfidence: {level}\n\nScores (share of words that are common function words):\n", scores[0].0);
+    out += &format!(
+        "Language: {}\nConfidence: {level}\n\nScores (share of words that are common function words):\n",
+        scores[0].0
+    );
     for (l, s) in scores.iter().take(4).filter(|x| x.1 > 0.0) {
         out += &format!("  {l}: {:.1}%\n", s * 100.0);
     }
@@ -571,7 +965,10 @@ fn extract_sentences(_: &Ctx, a: &Args) -> Result<String> {
     if sents.len() <= n {
         return Ok(heading(&format!("All {} sentence(s)", sents.len())) + &sents.join(" "));
     }
-    let bags: Vec<HashSet<String>> = sents.iter().map(|s| content_words(s, 3).into_iter().collect()).collect();
+    let bags: Vec<HashSet<String>> = sents
+        .iter()
+        .map(|s| content_words(s, 3).into_iter().collect())
+        .collect();
     // TextRank: sentence graph weighted by normalized word overlap, PageRank iterations.
     let k = sents.len();
     let mut w = vec![vec![0.0; k]; k];
@@ -590,7 +987,15 @@ fn extract_sentences(_: &Ctx, a: &Args) -> Result<String> {
     let sums: Vec<f64> = w.iter().map(|r| r.iter().sum()).collect();
     let mut score = vec![1.0; k];
     for _ in 0..30 {
-        score = (0..k).map(|i| 0.15 + 0.85 * (0..k).filter(|j| sums[*j] > 0.0).map(|j| w[j][i] / sums[j] * score[j]).sum::<f64>()).collect();
+        score = (0..k)
+            .map(|i| {
+                0.15 + 0.85
+                    * (0..k)
+                        .filter(|j| sums[*j] > 0.0)
+                        .map(|j| w[j][i] / sums[j] * score[j])
+                        .sum::<f64>()
+            })
+            .collect();
     }
     let mut idx: Vec<usize> = (0..k).collect();
     idx.sort_by(|a, b| score[*b].total_cmp(&score[*a]));
@@ -598,15 +1003,30 @@ fn extract_sentences(_: &Ctx, a: &Args) -> Result<String> {
     keep.sort();
     let summary: Vec<&str> = keep.iter().map(|i| sents[*i].as_str()).collect();
     let orig = text.split_whitespace().count();
-    let now = summary.iter().map(|s| s.split_whitespace().count()).sum::<usize>();
-    Ok(format!("{}{}\n\n({n} of {k} sentences; {now} of {orig} words)", heading("Key Sentences"), summary.join(" ")))
+    let now = summary
+        .iter()
+        .map(|s| s.split_whitespace().count())
+        .sum::<usize>();
+    Ok(format!(
+        "{}{}\n\n({n} of {k} sentences; {now} of {orig} words)",
+        heading("Key Sentences"),
+        summary.join(" ")
+    ))
 }
 
 // ── Vectors ─────────────────────────────────────────────────────────────────
 
 pub fn parse_vec(s: &str) -> Result<Vec<f64>> {
     let t = s.trim().trim_start_matches('[').trim_end_matches(']');
-    let v: Result<Vec<f64>> = t.split([',', ' ', ';', '\t']).filter(|x| !x.trim().is_empty()).map(|x| x.trim().parse::<f64>().map_err(|_| anyhow!("'{x}' is not a number"))).collect();
+    let v: Result<Vec<f64>> = t
+        .split([',', ' ', ';', '\t'])
+        .filter(|x| !x.trim().is_empty())
+        .map(|x| {
+            x.trim()
+                .parse::<f64>()
+                .map_err(|_| anyhow!("'{x}' is not a number"))
+        })
+        .collect();
     let v = v?;
     if v.is_empty() {
         bail!("empty vector");
@@ -616,7 +1036,9 @@ pub fn parse_vec(s: &str) -> Result<Vec<f64>> {
 
 fn labeled(line: &str, n: usize) -> Result<(String, Vec<f64>)> {
     match line.split_once(':') {
-        Some((l, v)) if !l.trim().is_empty() && l.trim().parse::<f64>().is_err() => Ok((l.trim().to_string(), parse_vec(v)?)),
+        Some((l, v)) if !l.trim().is_empty() && l.trim().parse::<f64>().is_err() => {
+            Ok((l.trim().to_string(), parse_vec(v)?))
+        }
         _ => Ok((format!("#{n}"), parse_vec(line)?)),
     }
 }
@@ -641,7 +1063,12 @@ fn metric(m: &str, a: &[f64], b: &[f64]) -> Result<f64> {
             }
             dot(a, b) / n
         }
-        "euclidean" => a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>().sqrt(),
+        "euclidean" => a
+            .iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).powi(2))
+            .sum::<f64>()
+            .sqrt(),
         "manhattan" => a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum(),
         "dot" => dot(a, b),
         "pearson" => {
@@ -662,8 +1089,15 @@ fn metric(m: &str, a: &[f64], b: &[f64]) -> Result<f64> {
 fn vector_similarity(_: &Ctx, a: &Args) -> Result<String> {
     let v1 = parse_vec(&a.str("vector1")?)?;
     let v2 = parse_vec(&a.str("vector2")?)?;
-    let m = a.opt_str("method").unwrap_or_else(|| "all".into()).to_lowercase();
-    let ms: Vec<&str> = if m == "all" { vec!["cosine", "euclidean", "manhattan", "dot", "pearson"] } else { vec![m.as_str()] };
+    let m = a
+        .opt_str("method")
+        .unwrap_or_else(|| "all".into())
+        .to_lowercase();
+    let ms: Vec<&str> = if m == "all" {
+        vec!["cosine", "euclidean", "manhattan", "dot", "pearson"]
+    } else {
+        vec![m.as_str()]
+    };
     let mut s = heading("Vector Similarity") + &format!("Dimensions: {}\n", v1.len());
     for name in ms {
         match metric(name, &v1, &v2) {
@@ -698,15 +1132,34 @@ fn vector_normalize(_: &Ctx, a: &Args) -> Result<String> {
 fn vector_top_k(_: &Ctx, a: &Args) -> Result<String> {
     let q = parse_vec(&a.str("query")?)?;
     let k = a.opt_i64("k")?.unwrap_or(5).max(1) as usize;
-    let m = a.opt_str("metric").unwrap_or_else(|| "cosine".into()).to_lowercase();
+    let m = a
+        .opt_str("metric")
+        .unwrap_or_else(|| "cosine".into())
+        .to_lowercase();
     let mut scored = Vec::new();
-    for (i, line) in a.str("candidates")?.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+    for (i, line) in a
+        .str("candidates")?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+    {
         let (label, v) = labeled(line, i + 1)?;
         scored.push((label, metric(&m, &q, &v)?));
     }
     let higher_better = m == "cosine" || m == "dot";
-    scored.sort_by(|a, b| if higher_better { b.1.total_cmp(&a.1) } else { a.1.total_cmp(&b.1) });
-    let mut s = heading("Top-K Vectors") + &format!("Metric: {m} ({} is better), {} candidates\n\n", if higher_better { "higher" } else { "lower" }, scored.len());
+    scored.sort_by(|a, b| {
+        if higher_better {
+            b.1.total_cmp(&a.1)
+        } else {
+            a.1.total_cmp(&b.1)
+        }
+    });
+    let mut s = heading("Top-K Vectors")
+        + &format!(
+            "Metric: {m} ({} is better), {} candidates\n\n",
+            if higher_better { "higher" } else { "lower" },
+            scored.len()
+        );
     for (i, (l, x)) in scored.iter().take(k).enumerate() {
         s += &format!("{}. {l}: {}\n", i + 1, fmt_sig(*x, 6));
     }
@@ -714,15 +1167,37 @@ fn vector_top_k(_: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn vector_centroid(_: &Ctx, a: &Args) -> Result<String> {
-    let vs: Vec<(String, Vec<f64>)> = a.str("vectors")?.lines().filter(|l| !l.trim().is_empty()).enumerate().map(|(i, l)| labeled(l, i + 1)).collect::<Result<_>>()?;
+    let vs: Vec<(String, Vec<f64>)> = a
+        .str("vectors")?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .map(|(i, l)| labeled(l, i + 1))
+        .collect::<Result<_>>()?;
     let d = vs.first().ok_or_else(|| anyhow!("no vectors"))?.1.len();
     if vs.iter().any(|v| v.1.len() != d) {
         bail!("all vectors must have {d} dimensions");
     }
-    let c: Vec<f64> = (0..d).map(|i| vs.iter().map(|v| v.1[i]).sum::<f64>() / vs.len() as f64).collect();
-    let mut s = heading("Vector Centroid") + &format!("{} vectors, {d} dimensions\n\nCentroid: [{}]\n\nDistance to centroid (euclidean / cosine sim):\n", vs.len(), c.iter().map(|x| fmt_sig(*x, 6)).collect::<Vec<_>>().join(", "));
+    let c: Vec<f64> = (0..d)
+        .map(|i| vs.iter().map(|v| v.1[i]).sum::<f64>() / vs.len() as f64)
+        .collect();
+    let mut s = heading("Vector Centroid")
+        + &format!(
+            "{} vectors, {d} dimensions\n\nCentroid: [{}]\n\nDistance to centroid (euclidean / cosine sim):\n",
+            vs.len(),
+            c.iter()
+                .map(|x| fmt_sig(*x, 6))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     for (l, v) in &vs {
-        s += &format!("  {l}: {} / {}\n", fmt_sig(metric("euclidean", v, &c)?, 6), metric("cosine", v, &c).map(|x| fmt_sig(x, 6)).unwrap_or("n/a".into()));
+        s += &format!(
+            "  {l}: {} / {}\n",
+            fmt_sig(metric("euclidean", v, &c)?, 6),
+            metric("cosine", v, &c)
+                .map(|x| fmt_sig(x, 6))
+                .unwrap_or("n/a".into())
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -783,7 +1258,13 @@ fn plain(v: &Value) -> String {
 }
 
 /// Mustache subset. Returns rendered text; records filled and missing names.
-fn render(tpl: &str, ctx: &mut Vec<&Value>, filled: &mut Vec<String>, missing: &mut Vec<String>, depth: usize) -> Result<String> {
+fn render(
+    tpl: &str,
+    ctx: &mut Vec<&Value>,
+    filled: &mut Vec<String>,
+    missing: &mut Vec<String>,
+    depth: usize,
+) -> Result<String> {
     if depth > 20 {
         bail!("template nesting too deep");
     }
@@ -798,7 +1279,9 @@ fn render(tpl: &str, ctx: &mut Vec<&Value>, filled: &mut Vec<String>, missing: &
         if let Some(name) = tag.strip_prefix('#').or_else(|| tag.strip_prefix('^')) {
             let name = name.trim();
             let close = format!("{{{{/{name}}}}}");
-            let end = rest.find(&close).ok_or_else(|| anyhow!("section '{name}' is not closed with {close}"))?;
+            let end = rest
+                .find(&close)
+                .ok_or_else(|| anyhow!("section '{name}' is not closed with {close}"))?;
             let body = &rest[..end];
             rest = &rest[end + close.len()..];
             let val = lookup(ctx, name);
@@ -858,8 +1341,16 @@ fn prompt_template(_: &Ctx, a: &Args) -> Result<String> {
     Ok(format!(
         "{}{out}\n\n---\nFilled: {}\nMissing: {}\nEstimated tokens: ~{}",
         heading("Rendered Template"),
-        if filled.is_empty() { "(none)".into() } else { filled.join(", ") },
-        if missing.is_empty() { "(none)".into() } else { missing.join(", ") },
+        if filled.is_empty() {
+            "(none)".into()
+        } else {
+            filled.join(", ")
+        },
+        if missing.is_empty() {
+            "(none)".into()
+        } else {
+            missing.join(", ")
+        },
         estimate_tokens(&out, 4.0)
     ))
 }
@@ -868,11 +1359,16 @@ fn json_to_schema(_: &Ctx, a: &Args) -> Result<String> {
     let v = parse_json(&a.str("json")?)?;
     let mut s = match &v {
         // An array of examples → schema of one item, merged across examples.
-        Value::Array(items) if !items.is_empty() && items.iter().all(|x| x.is_object()) => schema(&v)["items"].clone(),
+        Value::Array(items) if !items.is_empty() && items.iter().all(|x| x.is_object()) => {
+            schema(&v)["items"].clone()
+        }
         _ => schema(&v),
     };
     let o = s.as_object_mut().unwrap();
-    o.insert("$schema".into(), json!("https://json-schema.org/draft/2020-12/schema"));
+    o.insert(
+        "$schema".into(),
+        json!("https://json-schema.org/draft/2020-12/schema"),
+    );
     if let Some(t) = a.opt_str("title").filter(|t| !t.trim().is_empty()) {
         o.insert("title".into(), json!(t.trim()));
     }
@@ -881,24 +1377,43 @@ fn json_to_schema(_: &Ctx, a: &Args) -> Result<String> {
 
 fn few_shot(_: &Ctx, a: &Args) -> Result<String> {
     let ex = parse_json(&a.str("examplesJson")?)?;
-    let ex = ex.as_array().ok_or_else(|| anyhow!("examplesJson must be a JSON array"))?;
+    let ex = ex
+        .as_array()
+        .ok_or_else(|| anyhow!("examplesJson must be a JSON array"))?;
     let il = a.opt_str("inputLabel").unwrap_or_else(|| "Input".into());
     let ol = a.opt_str("outputLabel").unwrap_or_else(|| "Output".into());
     let mut p = format!("{}\n\n", a.str("instruction")?.trim());
     for (i, e) in ex.iter().enumerate() {
-        let get = |k: &[&str]| k.iter().find_map(|k| e.get(*k)).map(plain).ok_or_else(|| anyhow!("example {} needs 'input' and 'output'", i + 1));
-        p += &format!("{il}: {}\n{ol}: {}\n\n", get(&["input", "in", "q", "question"])?, get(&["output", "out", "a", "answer"])?);
+        let get = |k: &[&str]| {
+            k.iter()
+                .find_map(|k| e.get(*k))
+                .map(plain)
+                .ok_or_else(|| anyhow!("example {} needs 'input' and 'output'", i + 1))
+        };
+        p += &format!(
+            "{il}: {}\n{ol}: {}\n\n",
+            get(&["input", "in", "q", "question"])?,
+            get(&["output", "out", "a", "answer"])?
+        );
     }
     p += &format!("{il}: {}\n{ol}:", a.str("query")?.trim());
-    Ok(format!("{}{p}\n\n---\n{} example(s), ~{} tokens", heading("Few-Shot Prompt"), ex.len(), estimate_tokens(&p, 4.0)))
+    Ok(format!(
+        "{}{p}\n\n---\n{} example(s), ~{} tokens",
+        heading("Few-Shot Prompt"),
+        ex.len(),
+        estimate_tokens(&p, 4.0)
+    ))
 }
 
 fn fit_to_context(_: &Ctx, a: &Args) -> Result<String> {
     let v = parse_json(&a.str("messagesJson")?)?;
-    let msgs = v.as_array().ok_or_else(|| anyhow!("messagesJson must be a JSON array"))?;
+    let msgs = v
+        .as_array()
+        .ok_or_else(|| anyhow!("messagesJson must be a JSON array"))?;
     let budget = a.i64("budget")?.max(1) as usize;
     let min_keep = a.opt_i64("minKeep")?.unwrap_or(2).max(0) as usize;
-    let cost = |m: &Value| estimate_tokens(&plain(m.get("content").unwrap_or(&Value::Null)), 4.0) + 4;
+    let cost =
+        |m: &Value| estimate_tokens(&plain(m.get("content").unwrap_or(&Value::Null)), 4.0) + 4;
     let total: usize = msgs.iter().map(cost).sum();
     let mut keep = vec![false; msgs.len()];
     let mut used = 0;
@@ -920,14 +1435,23 @@ fn fit_to_context(_: &Ctx, a: &Args) -> Result<String> {
             break; // keep a contiguous recent window
         }
     }
-    let kept: Vec<&Value> = msgs.iter().zip(&keep).filter(|(_, k)| **k).map(|(m, _)| m).collect();
+    let kept: Vec<&Value> = msgs
+        .iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(m, _)| m)
+        .collect();
     Ok(format!(
         "{}Messages: {} → {} (dropped {} oldest)\nTokens: ~{total} → ~{used} (budget {budget}){}\n\n{}",
         heading("Fit to Context"),
         msgs.len(),
         kept.len(),
         msgs.len() - kept.len(),
-        if used > budget { " — over budget because of system/minKeep messages" } else { "" },
+        if used > budget {
+            " — over budget because of system/minKeep messages"
+        } else {
+            ""
+        },
         clip(&serde_json::to_string_pretty(&kept)?, 30_000)
     ))
 }
@@ -943,27 +1467,82 @@ mod tests {
     #[test]
     fn ai_text() {
         let s = sentences("Dr. Smith went home. He was tired! Was it late? Yes.");
-        assert_eq!(s, vec!["Dr. Smith went home.", "He was tired!", "Was it late?", "Yes."]);
+        assert_eq!(
+            s,
+            vec![
+                "Dr. Smith went home.",
+                "He was tired!",
+                "Was it late?",
+                "Yes."
+            ]
+        );
         assert_eq!(levenshtein("kitten", "sitting"), 3);
-        let c = run(chunk_text, json!({"text": "One two three. Four five six. Seven eight nine. Ten eleven twelve.", "chunkSize": 6, "overlap": 3}));
-        assert!(c.contains("3 chunk(s)") && c.contains("One two three. Four five six.") && c.contains("Four five six. Seven eight nine."), "{c}");
+        let c = run(
+            chunk_text,
+            json!({"text": "One two three. Four five six. Seven eight nine. Ten eleven twelve.", "chunkSize": 6, "overlap": 3}),
+        );
+        assert!(
+            c.contains("3 chunk(s)")
+                && c.contains("One two three. Four five six.")
+                && c.contains("Four five six. Seven eight nine."),
+            "{c}"
+        );
         assert!(run(detect_language, json!({"text": "Le chat est sur la table et il dort dans le salon avec les enfants."})).contains("French"));
-        assert!(run(detect_language, json!({"text": "Привет, как дела? Это тест."})).contains("Cyrillic"));
-        assert!(run(text_similarity, json!({"text1": "the cat sat", "text2": "the cat sat", "algorithm": "cosine"})).contains("1.0000"));
-        let k = run(extract_keywords, json!({"text": "Rust compilers optimize code. The Rust compiler is fast. Rust code is safe. Memory safety matters."}));
+        assert!(
+            run(
+                detect_language,
+                json!({"text": "Привет, как дела? Это тест."})
+            )
+            .contains("Cyrillic")
+        );
+        assert!(
+            run(
+                text_similarity,
+                json!({"text1": "the cat sat", "text2": "the cat sat", "algorithm": "cosine"})
+            )
+            .contains("1.0000")
+        );
+        let k = run(
+            extract_keywords,
+            json!({"text": "Rust compilers optimize code. The Rust compiler is fast. Rust code is safe. Memory safety matters."}),
+        );
         assert!(k.contains("1. rust"), "{k}");
     }
 
     #[test]
     fn vectors_and_prompts() {
-        assert!(run(vector_similarity, json!({"vector1": "1,0", "vector2": "0,1", "method": "cosine"})).contains("cosine: 0"));
-        let t = run(vector_top_k, json!({"query": "1,0", "candidates": "a: 0,1\nb: 1,0.1\nc: -1,0", "k": 2}));
-        assert!(t.find("b:").unwrap() < t.find("a:").unwrap() && !t.contains(". c:"), "{t}");
-        let r = run(prompt_template, json!({"template": "Hi {{name}}! {{#items}}- {{.}}\n{{/items}}{{^vip}}regular{{/vip}} {{tone|friendly}} {{x}}", "variables": r#"{"name":"Ann","items":["a","b"]}"#}));
-        assert!(r.contains("Hi Ann! - a\n- b\nregular friendly {{x}}") && r.contains("Missing: x"), "{r}");
-        let s = run(json_to_schema, json!({"json": r#"[{"a":1,"b":"x"},{"a":2}]"#}));
+        assert!(
+            run(
+                vector_similarity,
+                json!({"vector1": "1,0", "vector2": "0,1", "method": "cosine"})
+            )
+            .contains("cosine: 0")
+        );
+        let t = run(
+            vector_top_k,
+            json!({"query": "1,0", "candidates": "a: 0,1\nb: 1,0.1\nc: -1,0", "k": 2}),
+        );
+        assert!(
+            t.find("b:").unwrap() < t.find("a:").unwrap() && !t.contains(". c:"),
+            "{t}"
+        );
+        let r = run(
+            prompt_template,
+            json!({"template": "Hi {{name}}! {{#items}}- {{.}}\n{{/items}}{{^vip}}regular{{/vip}} {{tone|friendly}} {{x}}", "variables": r#"{"name":"Ann","items":["a","b"]}"#}),
+        );
+        assert!(
+            r.contains("Hi Ann! - a\n- b\nregular friendly {{x}}") && r.contains("Missing: x"),
+            "{r}"
+        );
+        let s = run(
+            json_to_schema,
+            json!({"json": r#"[{"a":1,"b":"x"},{"a":2}]"#}),
+        );
         assert!(s.contains("\"required\": [\n    \"a\"\n  ]"), "{s}");
-        let f = run(fit_to_context, json!({"messagesJson": r#"[{"role":"system","content":"sys"},{"role":"user","content":"old old old old old old old old old old old old old old old old"},{"role":"assistant","content":"hi"},{"role":"user","content":"new"}]"#, "budget": 20}));
+        let f = run(
+            fit_to_context,
+            json!({"messagesJson": r#"[{"role":"system","content":"sys"},{"role":"user","content":"old old old old old old old old old old old old old old old old"},{"role":"assistant","content":"hi"},{"role":"user","content":"new"}]"#, "budget": 20}),
+        );
         assert!(f.contains("4 → 3"), "{f}");
     }
 }

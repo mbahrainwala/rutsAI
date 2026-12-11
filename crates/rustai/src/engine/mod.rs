@@ -34,7 +34,11 @@ pub struct ChatMessage {
 
 impl ChatMessage {
     pub fn new(role: &str, content: impl Into<String>) -> Self {
-        Self { role: role.into(), content: content.into(), ..Default::default() }
+        Self {
+            role: role.into(),
+            content: content.into(),
+            ..Default::default()
+        }
     }
 
     /// The result of `call`, as a `tool` message.
@@ -69,8 +73,19 @@ pub struct FunctionCall {
 }
 
 impl ToolCall {
-    pub fn new(id: impl Into<String>, name: impl Into<String>, arguments: serde_json::Value) -> Self {
-        Self { id: id.into(), kind: function_type(), function: FunctionCall { name: name.into(), arguments } }
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: serde_json::Value,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            kind: function_type(),
+            function: FunctionCall {
+                name: name.into(),
+                arguments,
+            },
+        }
     }
 }
 
@@ -140,17 +155,27 @@ pub struct Pipeline<'a> {
     raw: Raw,
 }
 
-type CreateFn<P> = unsafe extern "C" fn(*const c_char, *const c_char, usize, *mut *mut P, ...) -> sys::ov_status_e;
+type CreateFn<P> =
+    unsafe extern "C" fn(*const c_char, *const c_char, usize, *mut *mut P, ...) -> sys::ov_status_e;
 
 /// Call a variadic `*_pipeline_create` with up to MAX_PROPERTY_PAIRS key/value properties.
-fn create_raw<P>(api: &Api, f: CreateFn<P>, dir: &Path, device: &str, props: &[(String, String)]) -> Result<*mut P> {
+fn create_raw<P>(
+    api: &Api,
+    f: CreateFn<P>,
+    dir: &Path,
+    device: &str,
+    props: &[(String, String)],
+) -> Result<*mut P> {
     let path = cstring(&dir.to_string_lossy())?;
     let dev = cstring(device)?;
-    let owned: Vec<(CString, CString)> =
-        props.iter().map(|(k, v)| Ok((cstring(k)?, cstring(v)?))).collect::<Result<_>>()?;
+    let owned: Vec<(CString, CString)> = props
+        .iter()
+        .map(|(k, v)| Ok((cstring(k)?, cstring(v)?)))
+        .collect::<Result<_>>()?;
     assert!(owned.len() <= sys::MAX_PROPERTY_PAIRS);
     // Always pass 8 pairs (null-padded) and tell the callee how many argument slots are real.
-    let mut a: [*const c_char; 2 * sys::MAX_PROPERTY_PAIRS] = [ptr::null(); 2 * sys::MAX_PROPERTY_PAIRS];
+    let mut a: [*const c_char; 2 * sys::MAX_PROPERTY_PAIRS] =
+        [ptr::null(); 2 * sys::MAX_PROPERTY_PAIRS];
     for (i, (k, v)) in owned.iter().enumerate() {
         a[2 * i] = k.as_ptr();
         a[2 * i + 1] = v.as_ptr();
@@ -158,29 +183,74 @@ fn create_raw<P>(api: &Api, f: CreateFn<P>, dir: &Path, device: &str, props: &[(
     let mut raw = ptr::null_mut();
     let st = unsafe {
         f(
-            path.as_ptr(), dev.as_ptr(), owned.len() * 2, &mut raw,
-            a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7],
-            a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15],
+            path.as_ptr(),
+            dev.as_ptr(),
+            owned.len() * 2,
+            &mut raw,
+            a[0],
+            a[1],
+            a[2],
+            a[3],
+            a[4],
+            a[5],
+            a[6],
+            a[7],
+            a[8],
+            a[9],
+            a[10],
+            a[11],
+            a[12],
+            a[13],
+            a[14],
+            a[15],
         )
     };
     if st != OV_OK || raw.is_null() {
-        bail!("loading model on {device} failed: {}", api.error_message(st));
+        bail!(
+            "loading model on {device} failed: {}",
+            api.error_message(st)
+        );
     }
     Ok(raw)
 }
 
 impl<'a> Pipeline<'a> {
     /// `ov_device` is the OpenVINO device string ("NPU", "CPU", "GPU.0", …) for `device`.
-    pub fn create(api: &'a Api, model_dir: &Path, kind: ModelKind, device: Device, ov_device: &str, opts: &EngineOptions) -> Result<Self> {
-        let mut props = vec![("CACHE_DIR".to_string(), opts.cache_dir.to_string_lossy().into_owned())];
+    pub fn create(
+        api: &'a Api,
+        model_dir: &Path,
+        kind: ModelKind,
+        device: Device,
+        ov_device: &str,
+        opts: &EngineOptions,
+    ) -> Result<Self> {
+        let mut props = vec![(
+            "CACHE_DIR".to_string(),
+            opts.cache_dir.to_string_lossy().into_owned(),
+        )];
         if device == Device::Npu {
             props.push(("MAX_PROMPT_LEN".into(), opts.npu_max_prompt_len.to_string()));
-            props.push(("MIN_RESPONSE_LEN".into(), opts.npu_min_response_len.to_string()));
+            props.push((
+                "MIN_RESPONSE_LEN".into(),
+                opts.npu_min_response_len.to_string(),
+            ));
             props.push(("GENERATE_HINT".into(), opts.npu_generate_hint.clone()));
         }
         let raw = match kind {
-            ModelKind::Llm => Raw::Llm(create_raw(api, api.ov_genai_llm_pipeline_create, model_dir, ov_device, &props)?),
-            ModelKind::Vlm => Raw::Vlm(create_raw(api, api.ov_genai_vlm_pipeline_create, model_dir, ov_device, &props)?),
+            ModelKind::Llm => Raw::Llm(create_raw(
+                api,
+                api.ov_genai_llm_pipeline_create,
+                model_dir,
+                ov_device,
+                &props,
+            )?),
+            ModelKind::Vlm => Raw::Vlm(create_raw(
+                api,
+                api.ov_genai_vlm_pipeline_create,
+                model_dir,
+                ov_device,
+                &props,
+            )?),
         };
         Ok(Self { api, raw })
     }
@@ -209,7 +279,10 @@ impl<'a> Pipeline<'a> {
             f: &'f mut dyn FnMut(&str) -> bool,
             stopped: bool,
         }
-        unsafe extern "C" fn trampoline(s: *const c_char, args: *mut c_void) -> sys::ov_genai_streaming_status_e {
+        unsafe extern "C" fn trampoline(
+            s: *const c_char,
+            args: *mut c_void,
+        ) -> sys::ov_genai_streaming_status_e {
             let ctx = unsafe { &mut *(args as *mut Ctx) };
             let text = unsafe { sys::cstr(s) };
             let keep = catch_unwind(AssertUnwindSafe(|| (ctx.f)(&text))).unwrap_or(false);
@@ -220,7 +293,10 @@ impl<'a> Pipeline<'a> {
                 sys::OV_GENAI_STREAMING_STATUS_STOP
             }
         }
-        let mut ctx = Ctx { f: on_token, stopped: false };
+        let mut ctx = Ctx {
+            f: on_token,
+            stopped: false,
+        };
         let streamer = sys::streamer_callback {
             callback_func: Some(trampoline),
             args: &mut ctx as *mut Ctx as *mut c_void,
@@ -239,7 +315,13 @@ impl<'a> Pipeline<'a> {
         match self.raw {
             Raw::Llm(pipe) => unsafe {
                 let mut results = ptr::null_mut();
-                let st = (api.ov_genai_llm_pipeline_generate_with_history)(pipe, history.0, config.0, &streamer, &mut results);
+                let st = (api.ov_genai_llm_pipeline_generate_with_history)(
+                    pipe,
+                    history.0,
+                    config.0,
+                    &streamer,
+                    &mut results,
+                );
                 if st != OV_OK {
                     if !results.is_null() {
                         (api.ov_genai_decoded_results_free)(results);
@@ -247,7 +329,9 @@ impl<'a> Pipeline<'a> {
                     bail!("generation failed: {}", api.error_message(st));
                 }
                 let mut m = ptr::null_mut();
-                if (api.ov_genai_decoded_results_get_perf_metrics)(results, &mut m) == OV_OK && !m.is_null() {
+                if (api.ov_genai_decoded_results_get_perf_metrics)(results, &mut m) == OV_OK
+                    && !m.is_null()
+                {
                     read_metrics(m, &mut stats);
                     (api.ov_genai_decoded_results_perf_metrics_free)(m);
                 }
@@ -256,7 +340,13 @@ impl<'a> Pipeline<'a> {
             Raw::Vlm(pipe) => unsafe {
                 let mut results = ptr::null_mut();
                 let st = (api.ov_genai_vlm_pipeline_generate_with_history)(
-                    pipe, history.0, tensors.ptrs(), tensors.len(), config.0, &streamer, &mut results,
+                    pipe,
+                    history.0,
+                    tensors.ptrs(),
+                    tensors.len(),
+                    config.0,
+                    &streamer,
+                    &mut results,
                 );
                 if st != OV_OK {
                     if !results.is_null() {
@@ -265,7 +355,9 @@ impl<'a> Pipeline<'a> {
                     bail!("generation failed: {}", api.error_message(st));
                 }
                 let mut m = ptr::null_mut();
-                if (api.ov_genai_vlm_decoded_results_get_perf_metrics)(results, &mut m) == OV_OK && !m.is_null() {
+                if (api.ov_genai_vlm_decoded_results_get_perf_metrics)(results, &mut m) == OV_OK
+                    && !m.is_null()
+                {
                     read_metrics(m, &mut stats);
                     (api.ov_genai_vlm_decoded_results_perf_metrics_free)(m);
                 }
@@ -293,28 +385,72 @@ impl<'a> Pipeline<'a> {
             }
         };
         if st != OV_OK || raw.is_null() {
-            check(api, unsafe { (api.ov_genai_generation_config_create)(&mut raw) }, "generation_config_create")?;
+            check(
+                api,
+                unsafe { (api.ov_genai_generation_config_create)(&mut raw) },
+                "generation_config_create",
+            )?;
         }
         let cfg = GenConfig(raw, api);
         unsafe {
-            check(api, (api.ov_genai_generation_config_set_max_new_tokens)(raw, p.max_new_tokens as usize), "max_new_tokens")?;
+            check(
+                api,
+                (api.ov_genai_generation_config_set_max_new_tokens)(raw, p.max_new_tokens as usize),
+                "max_new_tokens",
+            )?;
             let sample = p.temperature > 0.0;
-            check(api, (api.ov_genai_generation_config_set_do_sample)(raw, sample), "do_sample")?;
+            check(
+                api,
+                (api.ov_genai_generation_config_set_do_sample)(raw, sample),
+                "do_sample",
+            )?;
             if sample {
-                check(api, (api.ov_genai_generation_config_set_temperature)(raw, p.temperature), "temperature")?;
-                check(api, (api.ov_genai_generation_config_set_top_p)(raw, p.top_p.clamp(0.01, 1.0)), "top_p")?;
-                check(api, (api.ov_genai_generation_config_set_top_k)(raw, p.top_k as usize), "top_k")?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_temperature)(raw, p.temperature),
+                    "temperature",
+                )?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_top_p)(raw, p.top_p.clamp(0.01, 1.0)),
+                    "top_p",
+                )?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_top_k)(raw, p.top_k as usize),
+                    "top_k",
+                )?;
             }
             if p.repetition_penalty > 0.0 {
-                check(api, (api.ov_genai_generation_config_set_repetition_penalty)(raw, p.repetition_penalty), "repetition_penalty")?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_repetition_penalty)(
+                        raw,
+                        p.repetition_penalty,
+                    ),
+                    "repetition_penalty",
+                )?;
             }
             if let Some(seed) = p.seed {
-                check(api, (api.ov_genai_generation_config_set_rng_seed)(raw, seed as usize), "rng_seed")?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_rng_seed)(raw, seed as usize),
+                    "rng_seed",
+                )?;
             }
             if !p.stop.is_empty() {
-                let owned: Vec<CString> = p.stop.iter().map(|s| cstring(s)).collect::<Result<_>>()?;
+                let owned: Vec<CString> =
+                    p.stop.iter().map(|s| cstring(s)).collect::<Result<_>>()?;
                 let ptrs: Vec<*const c_char> = owned.iter().map(|s| s.as_ptr()).collect();
-                check(api, (api.ov_genai_generation_config_set_stop_strings)(raw, ptrs.as_ptr(), ptrs.len()), "stop_strings")?;
+                check(
+                    api,
+                    (api.ov_genai_generation_config_set_stop_strings)(
+                        raw,
+                        ptrs.as_ptr(),
+                        ptrs.len(),
+                    ),
+                    "stop_strings",
+                )?;
             }
         }
         Ok(cfg)
@@ -340,18 +476,33 @@ struct Tensors<'a> {
 
 impl<'a> Tensors<'a> {
     fn new(api: &'a Api, images: &'a [Image]) -> Result<Self> {
-        let mut t = Self { api, raw: Vec::new() };
+        let mut t = Self {
+            api,
+            raw: Vec::new(),
+        };
         for img in images {
             if img.rgb.len() != img.width as usize * img.height as usize * 3 {
-                bail!("image buffer size does not match {}x{} RGB", img.width, img.height);
+                bail!(
+                    "image buffer size does not match {}x{} RGB",
+                    img.width,
+                    img.height
+                );
             }
             // OpenVINO copies the shape during the call, so `dims` only has to live until then.
             let mut dims = [1, img.height as i64, img.width as i64, 3];
-            let shape = sys::ov_shape_t { rank: 4, dims: dims.as_mut_ptr() };
+            let shape = sys::ov_shape_t {
+                rank: 4,
+                dims: dims.as_mut_ptr(),
+            };
             let mut tensor = ptr::null_mut();
             // The tensor only views the buffer; `images` outlives `Tensors` by the borrow.
             let st = unsafe {
-                (api.ov_tensor_create_from_host_ptr)(sys::OV_ELEMENT_U8, shape, img.rgb.as_ptr() as *mut c_void, &mut tensor)
+                (api.ov_tensor_create_from_host_ptr)(
+                    sys::OV_ELEMENT_U8,
+                    shape,
+                    img.rgb.as_ptr() as *mut c_void,
+                    &mut tensor,
+                )
             };
             check(api, st, "creating image tensor")?;
             t.raw.push(tensor);
@@ -360,7 +511,11 @@ impl<'a> Tensors<'a> {
     }
 
     fn ptrs(&self) -> *const *const sys::ov_tensor_t {
-        if self.raw.is_empty() { ptr::null() } else { self.raw.as_ptr() as *const *const sys::ov_tensor_t }
+        if self.raw.is_empty() {
+            ptr::null()
+        } else {
+            self.raw.as_ptr() as *const *const sys::ov_tensor_t
+        }
     }
 
     fn len(&self) -> usize {
@@ -385,7 +540,11 @@ impl Drop for GenConfig<'_> {
 
 struct ChatHistory<'a>(*mut sys::ov_genai_chat_history, &'a Api);
 impl<'a> ChatHistory<'a> {
-    fn new(api: &'a Api, messages: &[ChatMessage], tools: Option<&serde_json::Value>) -> Result<Self> {
+    fn new(
+        api: &'a Api,
+        messages: &[ChatMessage],
+        tools: Option<&serde_json::Value>,
+    ) -> Result<Self> {
         unsafe {
             let container = json_container(api, &serde_json::to_string(messages)?)?;
             let mut hist = ptr::null_mut();
@@ -417,7 +576,9 @@ impl Drop for ChatHistory<'_> {
 unsafe fn json_container(api: &Api, json: &str) -> Result<*mut sys::ov_genai_json_container> {
     let json = cstring(json)?;
     let mut container = ptr::null_mut();
-    let st = unsafe { (api.ov_genai_json_container_create_from_json_string)(&mut container, json.as_ptr()) };
+    let st = unsafe {
+        (api.ov_genai_json_container_create_from_json_string)(&mut container, json.as_ptr())
+    };
     if st != 0 || container.is_null() {
         bail!("building chat history JSON failed (status {st})");
     }
@@ -425,7 +586,11 @@ unsafe fn json_container(api: &Api, json: &str) -> Result<*mut sys::ov_genai_jso
 }
 
 fn check(api: &Api, st: sys::ov_status_e, what: &str) -> Result<()> {
-    if st == OV_OK { Ok(()) } else { Err(anyhow!("{what}: {}", api.error_message(st))) }
+    if st == OV_OK {
+        Ok(())
+    } else {
+        Err(anyhow!("{what}: {}", api.error_message(st)))
+    }
 }
 
 fn cstring(s: &str) -> Result<CString> {

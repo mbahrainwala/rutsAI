@@ -33,7 +33,8 @@ struct Guides {
     shortcuts: Guide,
 }
 
-static GUIDES: LazyLock<Guides> = LazyLock::new(|| serde_json::from_str(include_str!("refdata/excel_guides.json")).unwrap());
+static GUIDES: LazyLock<Guides> =
+    LazyLock::new(|| serde_json::from_str(include_str!("refdata/excel_guides.json")).unwrap());
 
 /// Evaluates the extracted Java conditions: "word" means `text.contains(word)`, with && || ! ( ),
 /// `true`, and `all` (the query is exactly "all").
@@ -113,12 +114,24 @@ fn eval(cond: &str, text: &str) -> bool {
             }
         }
     }
-    P { s: cond.as_bytes(), i: 0, text }.or()
+    P {
+        s: cond.as_bytes(),
+        i: 0,
+        text,
+    }
+    .or()
 }
 
 fn first_match(g: &Guide, text: &str) -> String {
-    let body = g.branches.iter().find(|b| eval(&b.cond, text)).map(|b| b.text.as_str()).unwrap_or("");
-    format!("{}{}{}", g.prefix, body, g.suffix).trim_end().to_string()
+    let body = g
+        .branches
+        .iter()
+        .find(|b| eval(&b.cond, text))
+        .map(|b| b.text.as_str())
+        .unwrap_or("");
+    format!("{}{}{}", g.prefix, body, g.suffix)
+        .trim_end()
+        .to_string()
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -128,7 +141,11 @@ pub fn tools() -> Vec<Tool> {
             group: "excel",
             description: "Analyze CSV/tab-separated data pasted from Excel: per-column stats, data quality and ready-to-use formulas with the right cell ranges.",
             keywords: "excel analyze data spreadsheet summary statistics columns quality formulas",
-            params: vec![req("data", Ty::Str, "CSV or tab-separated data with a header row")],
+            params: vec![req(
+                "data",
+                Ty::Str,
+                "CSV or tab-separated data with a header row",
+            )],
             access: Access::Pure,
             run: analyze,
         },
@@ -137,9 +154,18 @@ pub fn tools() -> Vec<Tool> {
             group: "excel",
             description: "Recommend an Excel chart type for the data and goal described (trend, share, comparison, correlation, heat map, funnel, timeline).",
             keywords: "excel chart recommend which chart graph type visualize",
-            params: vec![req("description", Ty::Str, "your data and what you want to show")],
+            params: vec![req(
+                "description",
+                Ty::Str,
+                "your data and what you want to show",
+            )],
             access: Access::Pure,
-            run: |_, a| Ok(first_match(&GUIDES.chart, &a.str("description")?.to_lowercase())),
+            run: |_, a| {
+                Ok(first_match(
+                    &GUIDES.chart,
+                    &a.str("description")?.to_lowercase(),
+                ))
+            },
         },
         Tool {
             name: "excel_conditional_format",
@@ -148,14 +174,23 @@ pub fn tools() -> Vec<Tool> {
             keywords: "excel conditional formatting highlight rule color cells duplicates",
             params: vec![req("description", Ty::Str, "what to highlight")],
             access: Access::Pure,
-            run: |_, a| Ok(first_match(&GUIDES.conditional_format, &a.str("description")?.to_lowercase())),
+            run: |_, a| {
+                Ok(first_match(
+                    &GUIDES.conditional_format,
+                    &a.str("description")?.to_lowercase(),
+                ))
+            },
         },
         Tool {
             name: "excel_pivot_guide",
             group: "excel",
             description: "Step-by-step pivot table instructions for your columns and the summary you want.",
             keywords: "excel pivot table guide summarize group how to",
-            params: vec![req("description", Ty::Str, "your columns and what to summarize")],
+            params: vec![req(
+                "description",
+                Ty::Str,
+                "your columns and what to summarize",
+            )],
             access: Access::Pure,
             run: pivot,
         },
@@ -166,7 +201,12 @@ pub fn tools() -> Vec<Tool> {
             keywords: "excel vba macro code automate script",
             params: vec![req("description", Ty::Str, "what to automate")],
             access: Access::Pure,
-            run: |_, a| Ok(first_match(&GUIDES.vba, &a.str("description")?.to_lowercase())),
+            run: |_, a| {
+                Ok(first_match(
+                    &GUIDES.vba,
+                    &a.str("description")?.to_lowercase(),
+                ))
+            },
         },
         Tool {
             name: "excel_shortcut_reference",
@@ -197,14 +237,27 @@ fn analyze(_: &Ctx, a: &Args) -> Result<String> {
         bail!("need a header row and at least one data row");
     }
     let last = rows.len() + 1;
-    let mut s = heading("Data Analysis") + &format!("Rows: {} | Columns: {}\nHeaders: {}\n\nCOLUMN ANALYSIS\n", rows.len(), h.len(), h.join(", "));
+    let mut s = heading("Data Analysis")
+        + &format!(
+            "Rows: {} | Columns: {}\nHeaders: {}\n\nCOLUMN ANALYSIS\n",
+            rows.len(),
+            h.len(),
+            h.join(", ")
+        );
     let mut missing = 0;
     let mut formulas = String::new();
     for (i, name) in h.iter().enumerate() {
-        let vals: Vec<&str> = rows.iter().map(|r| r.get(i).map(|x| x.trim()).unwrap_or("")).collect();
+        let vals: Vec<&str> = rows
+            .iter()
+            .map(|r| r.get(i).map(|x| x.trim()).unwrap_or(""))
+            .collect();
         let blanks = vals.iter().filter(|v| v.is_empty()).count();
         missing += blanks;
-        let nums: Vec<f64> = vals.iter().filter(|v| !v.is_empty()).filter_map(|v| v.replace([',', '$', '%'], "").parse().ok()).collect();
+        let nums: Vec<f64> = vals
+            .iter()
+            .filter(|v| !v.is_empty())
+            .filter_map(|v| v.replace([',', '$', '%'], "").parse().ok())
+            .collect();
         let present = vals.len() - blanks;
         let col = col_letter(i);
         s += &format!("\n  {name} (column {col}):\n");
@@ -214,7 +267,11 @@ fn analyze(_: &Ctx, a: &Args) -> Result<String> {
             let mut sorted = nums.clone();
             sorted.sort_by(f64::total_cmp);
             let n = sorted.len();
-            let median = if n % 2 == 1 { sorted[n / 2] } else { (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0 };
+            let median = if n % 2 == 1 {
+                sorted[n / 2]
+            } else {
+                (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0
+            };
             s += &format!(
                 "    Type: numeric\n    Min: {} | Max: {} | Mean: {} | Median: {} | Sum: {}\n    Count: {}{}\n",
                 fmt_num(sorted[0]),
@@ -223,9 +280,15 @@ fn analyze(_: &Ctx, a: &Args) -> Result<String> {
                 fmt_num(median),
                 fmt_num(sum),
                 n,
-                if blanks > 0 { format!(" | Blanks: {blanks}") } else { String::new() }
+                if blanks > 0 {
+                    format!(" | Blanks: {blanks}")
+                } else {
+                    String::new()
+                }
             );
-            formulas += &format!("  {name}:\n    =SUM({col}2:{col}{last})  =AVERAGE({col}2:{col}{last})  =MEDIAN({col}2:{col}{last})\n    =MAX({col}2:{col}{last})  =COUNTIF({col}2:{col}{last},\">\"&AVERAGE({col}2:{col}{last}))\n");
+            formulas += &format!(
+                "  {name}:\n    =SUM({col}2:{col}{last})  =AVERAGE({col}2:{col}{last})  =MEDIAN({col}2:{col}{last})\n    =MAX({col}2:{col}{last})  =COUNTIF({col}2:{col}{last},\">\"&AVERAGE({col}2:{col}{last}))\n"
+            );
         } else {
             let mut freq: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
             for v in vals.iter().filter(|v| !v.is_empty()) {
@@ -233,17 +296,37 @@ fn analyze(_: &Ctx, a: &Args) -> Result<String> {
             }
             let mut top: Vec<_> = freq.iter().collect();
             top.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-            s += &format!("    Type: text\n    Unique values: {}{}\n", freq.len(), if blanks > 0 { format!(" | Blanks: {blanks}") } else { String::new() });
+            s += &format!(
+                "    Type: text\n    Unique values: {}{}\n",
+                freq.len(),
+                if blanks > 0 {
+                    format!(" | Blanks: {blanks}")
+                } else {
+                    String::new()
+                }
+            );
             if freq.len() <= 20 {
-                s += &format!("    Values: {}\n", top.iter().take(10).map(|(k, v)| format!("{k} ({v})")).collect::<Vec<_>>().join(", "));
+                s += &format!(
+                    "    Values: {}\n",
+                    top.iter()
+                        .take(10)
+                        .map(|(k, v)| format!("{k} ({v})"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
                 if let Some((k, _)) = top.first() {
-                    formulas += &format!("  {name}:\n    =COUNTIF({col}2:{col}{last},\"{k}\")  =COUNTA(UNIQUE({col}2:{col}{last}))\n");
+                    formulas += &format!(
+                        "  {name}:\n    =COUNTIF({col}2:{col}{last},\"{k}\")  =COUNTA(UNIQUE({col}2:{col}{last}))\n"
+                    );
                 }
             }
         }
     }
     let total = rows.len() * h.len();
-    s += &format!("\nDATA QUALITY\n  Completeness: {:.1}%\n  Missing cells: {missing}/{total}\n", 100.0 * (total - missing) as f64 / total as f64);
+    s += &format!(
+        "\nDATA QUALITY\n  Completeness: {:.1}%\n  Missing cells: {missing}/{total}\n",
+        100.0 * (total - missing) as f64 / total as f64
+    );
     if !formulas.is_empty() {
         s += &format!("\nSUGGESTED FORMULAS (header in row 1)\n{formulas}");
     }
@@ -271,15 +354,27 @@ fn pivot(_: &Ctx, a: &Args) -> Result<String> {
     } else {
         mid += "  ROWS:     Your main grouping category\n  COLUMNS:  Your secondary grouping (or leave empty)\n  VALUES:   The numbers to summarize (Sum, Count, Average)\n  FILTERS:  Fields to filter the entire pivot by\n";
     }
-    Ok(format!("{}{mid}{}", GUIDES.pivot.prefix, GUIDES.pivot.suffix).trim_end().to_string())
+    Ok(
+        format!("{}{mid}{}", GUIDES.pivot.prefix, GUIDES.pivot.suffix)
+            .trim_end()
+            .to_string(),
+    )
 }
 
 fn shortcuts(_: &Ctx, a: &Args) -> Result<String> {
     let q = a.str("query")?.trim().to_lowercase();
     let g = &GUIDES.shortcuts;
-    let body: String = g.branches.iter().filter(|b| eval(&b.cond, &q)).map(|b| b.text.as_str()).collect();
+    let body: String = g
+        .branches
+        .iter()
+        .filter(|b| eval(&b.cond, &q))
+        .map(|b| b.text.as_str())
+        .collect();
     if body.is_empty() {
-        return Ok(format!("{}No shortcuts matched '{q}'.\nTry: navigation, selection, formatting, formulas, data, file, or all", g.prefix));
+        return Ok(format!(
+            "{}No shortcuts matched '{q}'.\nTry: navigation, selection, formatting, formulas, data, file, or all",
+            g.prefix
+        ));
     }
     Ok(format!("{}{body}", g.prefix).trim_end().to_string())
 }
@@ -291,20 +386,54 @@ mod tests {
 
     #[test]
     fn excel_guides() {
-        assert!(eval(r#""loop" && ("highlight" || "color")"#, "loop and color cells"));
+        assert!(eval(
+            r#""loop" && ("highlight" || "color")"#,
+            "loop and color cells"
+        ));
         assert!(!eval(r#""loop" && ("highlight" || "color")"#, "loop rows"));
         assert!(eval(r#"all || "nav""#, "all"));
         let run = |name: &str, v: serde_json::Value| {
             let t = tools().into_iter().find(|t| t.name == name).unwrap();
             (t.run)(&Ctx::test(), &Args::of(v)).unwrap()
         };
-        assert!(run("excel_vba_snippet", json!({"description": "loop through rows and highlight if > 100"})).contains("Sub HighlightCells()"));
-        assert!(run("excel_chart_recommend", json!({"description": "monthly sales trend"})).to_lowercase().contains("line"));
-        assert!(run("excel_conditional_format", json!({"description": "highlight duplicates in column A"})).contains("COUNTIF"));
-        let p = run("excel_pivot_guide", json!({"description": "sales by region"}));
-        assert!(p.contains("COLUMNS:  Region") && p.contains("STEP 3"), "{p}");
+        assert!(
+            run(
+                "excel_vba_snippet",
+                json!({"description": "loop through rows and highlight if > 100"})
+            )
+            .contains("Sub HighlightCells()")
+        );
+        assert!(
+            run(
+                "excel_chart_recommend",
+                json!({"description": "monthly sales trend"})
+            )
+            .to_lowercase()
+            .contains("line")
+        );
+        assert!(
+            run(
+                "excel_conditional_format",
+                json!({"description": "highlight duplicates in column A"})
+            )
+            .contains("COUNTIF")
+        );
+        let p = run(
+            "excel_pivot_guide",
+            json!({"description": "sales by region"}),
+        );
+        assert!(
+            p.contains("COLUMNS:  Region") && p.contains("STEP 3"),
+            "{p}"
+        );
         assert!(run("excel_shortcut_reference", json!({"query": "paste"})).contains("Ctrl"));
-        let d = run("excel_analyze_data", json!({"data": "name\tsales\nA\t10\nB\t20\nC\t\n"}));
-        assert!(d.contains("=SUM(B2:B4)") && d.contains("Missing cells: 1/6"), "{d}");
+        let d = run(
+            "excel_analyze_data",
+            json!({"data": "name\tsales\nA\t10\nB\t20\nC\t\n"}),
+        );
+        assert!(
+            d.contains("=SUM(B2:B4)") && d.contains("Missing cells: 1/6"),
+            "{d}"
+        );
     }
 }

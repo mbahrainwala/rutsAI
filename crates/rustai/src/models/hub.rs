@@ -39,7 +39,11 @@ impl RepoInfo {
 
     /// Total bytes of files matching `pred`.
     pub fn bytes(&self, pred: impl Fn(&str) -> bool) -> u64 {
-        self.siblings.iter().filter(|s| pred(&s.rfilename)).filter_map(|s| s.size).sum()
+        self.siblings
+            .iter()
+            .filter(|s| pred(&s.rfilename))
+            .filter_map(|s| s.size)
+            .sum()
     }
 }
 
@@ -58,13 +62,19 @@ pub fn repo_info(repo: &str) -> Result<RepoInfo> {
     let resp = req.send()?;
     match resp.status().as_u16() {
         401 | 403 if token().is_some() => {
-            bail!("{repo} was not found, or HF_TOKEN has no access to it (accept the model's license on huggingface.co)")
+            bail!(
+                "{repo} was not found, or HF_TOKEN has no access to it (accept the model's license on huggingface.co)"
+            )
         }
-        401 | 403 => bail!("{repo} was not found, or it is gated/private: check the name, or accept its license on huggingface.co and set HF_TOKEN"),
+        401 | 403 => bail!(
+            "{repo} was not found, or it is gated/private: check the name, or accept its license on huggingface.co and set HF_TOKEN"
+        ),
         404 => bail!("{repo} was not found on Hugging Face"),
         _ => {}
     }
-    resp.error_for_status()?.json().with_context(|| format!("parsing repo info for {repo}"))
+    resp.error_for_status()?
+        .json()
+        .with_context(|| format!("parsing repo info for {repo}"))
 }
 
 /// Pre-converted OpenVINO INT4 exports of `repo` (e.g. `OpenVINO/Qwen3.8-27B-int4-ov`), best first:
@@ -78,7 +88,13 @@ pub fn openvino_alternatives(repo: &str) -> Vec<String> {
         return Vec::new();
     };
     let url = format!("{HUB}/api/models?author=OpenVINO&search={name}&limit=50");
-    let Ok(list) = client.get(url).send().and_then(|r| r.json::<Vec<serde_json::Value>>()) else { return Vec::new() };
+    let Ok(list) = client
+        .get(url)
+        .send()
+        .and_then(|r| r.json::<Vec<serde_json::Value>>())
+    else {
+        return Vec::new();
+    };
     let prefix = format!("openvino/{}-", name.to_lowercase());
     let mut ids: Vec<String> = list
         .iter()
@@ -143,7 +159,10 @@ pub fn select_openvino_files(info: &RepoInfo) -> Vec<String> {
     info.files()
         .filter(|f| {
             let f = f.to_lowercase();
-            !(f.ends_with(".md") || f.ends_with(".png") || f.ends_with(".jpg") || f == ".gitattributes")
+            !(f.ends_with(".md")
+                || f.ends_with(".png")
+                || f.ends_with(".jpg")
+                || f == ".gitattributes")
         })
         .map(str::to_string)
         .collect()
@@ -155,26 +174,52 @@ mod tests {
 
     fn info(files: &[&str]) -> RepoInfo {
         RepoInfo {
-            siblings: files.iter().map(|f| Sibling { rfilename: f.to_string(), size: Some(10) }).collect(),
+            siblings: files
+                .iter()
+                .map(|f| Sibling {
+                    rfilename: f.to_string(),
+                    size: Some(10),
+                })
+                .collect(),
         }
     }
 
     #[test]
     fn prefers_safetensors() {
         let i = info(&[
-            "config.json", "model.safetensors", "pytorch_model.bin", "tokenizer.json",
-            "original/consolidated.pth", "README.md", "modeling_x.py",
+            "config.json",
+            "model.safetensors",
+            "pytorch_model.bin",
+            "tokenizer.json",
+            "original/consolidated.pth",
+            "README.md",
+            "modeling_x.py",
         ]);
-        assert_eq!(select_source_files(&i, false), vec!["config.json", "model.safetensors", "tokenizer.json"]);
+        assert_eq!(
+            select_source_files(&i, false),
+            vec!["config.json", "model.safetensors", "tokenizer.json"]
+        );
         assert!(select_source_files(&i, true).contains(&"modeling_x.py".to_string()));
     }
 
     #[test]
     fn detects_openvino() {
-        let i = info(&["openvino_model.xml", "openvino_model.bin", "openvino_tokenizer.xml", "openvino_detokenizer.xml"]);
+        let i = info(&[
+            "openvino_model.xml",
+            "openvino_model.bin",
+            "openvino_tokenizer.xml",
+            "openvino_detokenizer.xml",
+        ]);
         assert!(i.is_openvino());
         assert!(!info(&["openvino_model.xml"]).is_openvino());
-        assert!(info(&["openvino_language_model.xml", "openvino_tokenizer.xml", "openvino_detokenizer.xml"]).is_openvino());
+        assert!(
+            info(&[
+                "openvino_language_model.xml",
+                "openvino_tokenizer.xml",
+                "openvino_detokenizer.xml"
+            ])
+            .is_openvino()
+        );
         assert_eq!(i.bytes(|f| f.ends_with(".bin")), 10);
     }
 }

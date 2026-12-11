@@ -49,7 +49,13 @@ const NPU_MAX_BYTES: u64 = 6_000_000_000;
 
 /// Decide whether `device` can hold a model of `est` bytes. Errors are overridable with `force`
 /// (returned as warnings instead).
-pub fn check_fit(a: &support::Assessment, device: Device, est: u64, ram: u64, force: bool) -> Result<Vec<String>> {
+pub fn check_fit(
+    a: &support::Assessment,
+    device: Device,
+    est: u64,
+    ram: u64,
+    force: bool,
+) -> Result<Vec<String>> {
     let gb = |b: u64| b as f64 / 1e9;
     let mut warnings = Vec::new();
     let mut problem = |msg: String| -> Result<()> {
@@ -62,7 +68,10 @@ pub fn check_fit(a: &support::Assessment, device: Device, est: u64, ram: u64, fo
     };
     if device == Device::Npu {
         if let support::Verdict::OffNpu(why) = &a.verdict {
-            problem(format!("{} can't run on the NPU: {why} (use --device cpu or --device igpu)", a.describe()))?;
+            problem(format!(
+                "{} can't run on the NPU: {why} (use --device cpu or --device igpu)",
+                a.describe()
+            ))?;
         }
         if est > NPU_MAX_BYTES {
             problem(format!(
@@ -100,21 +109,38 @@ pub fn check_fit(a: &support::Assessment, device: Device, est: u64, ram: u64, fo
 
 /// Download (and if needed convert) `repo`, register it, and return its entry.
 pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Result<ModelEntry> {
-    let repo = repo.trim().trim_start_matches("https://huggingface.co/").trim_end_matches('/');
+    let repo = repo
+        .trim()
+        .trim_start_matches("https://huggingface.co/")
+        .trim_end_matches('/');
     if repo.split('/').count() != 2 {
         bail!("expected a Hugging Face repo id like `Qwen/Qwen2.5-7B-Instruct`");
     }
     p.say(&format!("Looking up {repo}…"));
     let info = hub::repo_info(repo)?;
-    let config = if info.has("config.json") { hub::fetch_json(repo, "config.json")? } else { serde_json::json!({}) };
+    let config = if info.has("config.json") {
+        hub::fetch_json(repo, "config.json")?
+    } else {
+        serde_json::json!({})
+    };
     let a = support::assess(&config);
 
     match &a.verdict {
-        support::Verdict::Npu => p.say(&format!("✓ {}: dense text model, runs on the NPU", a.describe())),
-        support::Verdict::OffNpu(why) => p.say(&format!("✓ {}: runs on the CPU or iGPU ({why})", a.describe())),
+        support::Verdict::Npu => p.say(&format!(
+            "✓ {}: dense text model, runs on the NPU",
+            a.describe()
+        )),
+        support::Verdict::OffNpu(why) => p.say(&format!(
+            "✓ {}: runs on the CPU or iGPU ({why})",
+            a.describe()
+        )),
         support::Verdict::No(why) if !opts.force => bail!("{repo} cannot run in rustAI: {why}"),
-        support::Verdict::Unknown(why) if !opts.force => bail!("{repo}: {why}. Re-run with --force to try anyway."),
-        support::Verdict::No(why) | support::Verdict::Unknown(why) => p.say(&format!("! {why} — continuing because of --force")),
+        support::Verdict::Unknown(why) if !opts.force => {
+            bail!("{repo}: {why}. Re-run with --force to try anyway.")
+        }
+        support::Verdict::No(why) | support::Verdict::Unknown(why) => {
+            p.say(&format!("! {why} — continuing because of --force"))
+        }
     }
     let device = opts.device.unwrap_or_else(|| a.default_device());
 
@@ -123,19 +149,33 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         info.bytes(|f| f.ends_with(".bin"))
     } else {
         let st = info.bytes(|f| !f.contains('/') && f.ends_with(".safetensors"));
-        let src = if st > 0 { st } else { info.bytes(|f| !f.contains('/') && f.ends_with(".bin")) };
+        let src = if st > 0 {
+            st
+        } else {
+            info.bytes(|f| !f.contains('/') && f.ends_with(".bin"))
+        };
         support::estimate_int4_bytes(&config, src)
     };
-    p.say(&format!("  Device: {} · estimated size at INT4: ~{:.1} GB", device.as_str().to_uppercase(), est as f64 / 1e9));
+    p.say(&format!(
+        "  Device: {} · estimated size at INT4: ~{:.1} GB",
+        device.as_str().to_uppercase(),
+        est as f64 / 1e9
+    ));
     if !preconverted {
         // optimum-cli loads the whole original checkpoint into RAM to convert it.
-        let src = info.bytes(|f| !f.contains('/') && (f.ends_with(".safetensors") || f.ends_with(".bin")));
+        let src = info
+            .bytes(|f| !f.contains('/') && (f.ends_with(".safetensors") || f.ends_with(".bin")));
         let ram = total_ram();
         if ram > 0 && src > ram * 9 / 10 {
             let alts = hub::openvino_alternatives(repo);
             let hint = match alts.first() {
-                Some(alt) => format!(" A pre-converted INT4 version exists — pull that instead:\n  rustai pull {alt}   (or: rai pull {alt})"),
-                None => " Look for a pre-converted OpenVINO INT4 version on huggingface.co/OpenVINO.".into(),
+                Some(alt) => format!(
+                    " A pre-converted INT4 version exists — pull that instead:\n  rustai pull {alt}   (or: rai pull {alt})"
+                ),
+                None => {
+                    " Look for a pre-converted OpenVINO INT4 version on huggingface.co/OpenVINO."
+                        .into()
+                }
             };
             let msg = format!(
                 "converting {repo} needs ~{:.0} GB of RAM to load the original {:.0} GB checkpoint, but this machine has {:.0} GB.{hint}",
@@ -144,7 +184,9 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
                 ram as f64 / 1e9
             );
             if opts.force {
-                p.say(&format!("! {msg}\n  Continuing because of --force (expect heavy swapping or failure)."));
+                p.say(&format!(
+                    "! {msg}\n  Continuing because of --force (expect heavy swapping or failure)."
+                ));
             } else {
                 bail!(msg);
             }
@@ -164,7 +206,10 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         }
     } else {
         let files = hub::select_source_files(&info, opts.trust_remote_code);
-        if !files.iter().any(|f| f.ends_with(".safetensors") || f.ends_with(".bin")) {
+        if !files
+            .iter()
+            .any(|f| f.ends_with(".safetensors") || f.ends_with(".bin"))
+        {
             bail!("{repo} has no Transformers weights (safetensors/bin) to convert");
         }
         let src = paths.sources().join(&id);
@@ -179,7 +224,11 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         }
     }
 
-    let kind = if out.join("openvino_language_model.xml").exists() { ModelKind::Vlm } else { a.kind };
+    let kind = if out.join("openvino_language_model.xml").exists() {
+        ModelKind::Vlm
+    } else {
+        a.kind
+    };
     let entry = ModelEntry {
         id: id.clone(),
         repo: repo.to_string(),
@@ -200,9 +249,16 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
 
 /// Move an installed model to another device. Warns (via the returned notes) when the model was
 /// quantized for a different device; refuses devices it cannot run on unless `force`.
-pub fn set_device(paths: &Paths, id: &str, device: Device, force: bool) -> Result<(ModelEntry, Vec<String>)> {
+pub fn set_device(
+    paths: &Paths,
+    id: &str,
+    device: Device,
+    force: bool,
+) -> Result<(ModelEntry, Vec<String>)> {
     let mut reg = Registry::load(paths)?;
-    let Some(mut m) = reg.get(id).cloned() else { bail!("model '{id}' is not installed") };
+    let Some(mut m) = reg.get(id).cloned() else {
+        bail!("model '{id}' is not installed")
+    };
     let cfg: serde_json::Value = std::fs::read_to_string(m.path.join("config.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -225,10 +281,16 @@ pub fn set_device(paths: &Paths, id: &str, device: Device, force: bool) -> Resul
 /// Delete a model's files and registry entry.
 pub fn remove(paths: &Paths, id: &str) -> Result<ModelEntry> {
     let mut reg = Registry::load(paths)?;
-    let Some(m) = reg.remove(id) else { bail!("model '{id}' is not installed") };
+    let Some(m) = reg.remove(id) else {
+        bail!("model '{id}' is not installed")
+    };
     if m.path.starts_with(paths.models()) && m.path.exists() {
-        std::fs::remove_dir_all(&m.path)
-            .map_err(|e| anyhow::anyhow!("deleting {}: {e} (is the model still loaded by a running server?)", m.path.display()))?;
+        std::fs::remove_dir_all(&m.path).map_err(|e| {
+            anyhow::anyhow!(
+                "deleting {}: {e} (is the model still loaded by a running server?)",
+                m.path.display()
+            )
+        })?;
     }
     reg.save(paths)?;
     Ok(m)
@@ -240,7 +302,11 @@ fn quant_layout(dir: &std::path::Path) -> Option<(Option<i64>, Option<i64>)> {
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let q = &v["quantization_config"];
     // VLM exports nest per-submodel configs.
-    let q = if q["quantization_configs"]["lm_model"].is_object() { &q["quantization_configs"]["lm_model"] } else { q };
+    let q = if q["quantization_configs"]["lm_model"].is_object() {
+        &q["quantization_configs"]["lm_model"]
+    } else {
+        q
+    };
     Some((q["bits"].as_i64(), q["group_size"].as_i64()))
 }
 
@@ -287,14 +353,28 @@ mod tests {
         let vlm = support::assess(&json!({"model_type": "qwen3_5", "vision_config": {}}));
         let ram = 31 * GB;
         // Small dense model on the NPU: fine.
-        assert!(check_fit(&dense, Device::Npu, 2 * GB, ram, false).unwrap().is_empty());
+        assert!(
+            check_fit(&dense, Device::Npu, 2 * GB, ram, false)
+                .unwrap()
+                .is_empty()
+        );
         // Too big for the NPU.
         assert!(check_fit(&dense, Device::Npu, 15 * GB, ram, false).is_err());
         // VLM on the NPU: refused, allowed with force (as a warning).
         assert!(check_fit(&vlm, Device::Npu, 2 * GB, ram, false).is_err());
-        assert_eq!(check_fit(&vlm, Device::Npu, 2 * GB, ram, true).unwrap().len(), 1);
+        assert_eq!(
+            check_fit(&vlm, Device::Npu, 2 * GB, ram, true)
+                .unwrap()
+                .len(),
+            1
+        );
         // 16 GB VLM: OK on CPU with a memory warning, too big for the iGPU.
-        assert_eq!(check_fit(&vlm, Device::Cpu, 16 * GB, ram, false).unwrap().len(), 1);
+        assert_eq!(
+            check_fit(&vlm, Device::Cpu, 16 * GB, ram, false)
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(check_fit(&vlm, Device::Igpu, 16 * GB, ram, false).is_err());
         // 40 GB does not fit in 31 GB.
         assert!(check_fit(&vlm, Device::Cpu, 40 * GB, ram, false).is_err());

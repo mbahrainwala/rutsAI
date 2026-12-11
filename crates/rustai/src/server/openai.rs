@@ -27,7 +27,10 @@ pub fn routes() -> Router<App> {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 async fn models(State(app): State<App>) -> Result<Json<Value>, ApiError> {
@@ -100,18 +103,33 @@ impl Drop for Upload {
 /// so tools such as pdf_to_text can read them.
 fn save_uploads(content: &Content) -> anyhow::Result<Option<Upload>> {
     use base64::Engine as _;
-    let Content::Parts(parts) = content else { return Ok(None) };
-    let files: Vec<&Value> = parts.iter().filter(|p| p.get("type").and_then(Value::as_str) == Some("file")).collect();
+    let Content::Parts(parts) = content else {
+        return Ok(None);
+    };
+    let files: Vec<&Value> = parts
+        .iter()
+        .filter(|p| p.get("type").and_then(Value::as_str) == Some("file"))
+        .collect();
     if files.is_empty() {
         return Ok(None);
     }
-    let dir = std::env::temp_dir().join("rustai-uploads").join(uuid::Uuid::new_v4().simple().to_string());
+    let dir = std::env::temp_dir()
+        .join("rustai-uploads")
+        .join(uuid::Uuid::new_v4().simple().to_string());
     std::fs::create_dir_all(&dir)?;
-    let mut up = Upload { dir, files: Vec::new() };
+    let mut up = Upload {
+        dir,
+        files: Vec::new(),
+    };
     for (i, f) in files.iter().enumerate() {
         let f = &f["file"];
-        let data = f["file_data"].as_str().ok_or_else(|| anyhow::anyhow!("file parts need inline file_data (file ids are not supported)"))?;
-        let b64 = data.split_once(";base64,").map(|(_, b)| b).ok_or_else(|| anyhow::anyhow!("file_data must be a base64 data: URL"))?;
+        let data = f["file_data"].as_str().ok_or_else(|| {
+            anyhow::anyhow!("file parts need inline file_data (file ids are not supported)")
+        })?;
+        let b64 = data
+            .split_once(";base64,")
+            .map(|(_, b)| b)
+            .ok_or_else(|| anyhow::anyhow!("file_data must be a base64 data: URL"))?;
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim())?;
         let name: String = f["filename"]
             .as_str()
@@ -120,9 +138,19 @@ fn save_uploads(content: &Content) -> anyhow::Result<Option<Upload>> {
             .next()
             .unwrap_or("upload.bin")
             .chars()
-            .map(|c| if c.is_alphanumeric() || ".-_ ()".contains(c) { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || ".-_ ()".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
-        let name = if name.trim_matches('.').is_empty() { format!("upload{i}.bin") } else { name };
+        let name = if name.trim_matches('.').is_empty() {
+            format!("upload{i}.bin")
+        } else {
+            name
+        };
         let path = up.dir.join(name);
         std::fs::write(&path, bytes)?;
         up.files.push(path);
@@ -139,7 +167,11 @@ fn tool_call_in(v: &Value) -> Option<ToolCall> {
         Value::Null => json!({}),
         other => other.clone(),
     };
-    Some(ToolCall::new(v["id"].as_str().unwrap_or("call_0"), name, args))
+    Some(ToolCall::new(
+        v["id"].as_str().unwrap_or("call_0"),
+        name,
+        args,
+    ))
 }
 
 /// Our ToolCall → OpenAI `tool_calls` entry.
@@ -151,12 +183,17 @@ fn tool_call_out(c: &ToolCall, index: usize) -> Value {
 impl Content {
     /// `image_url` parts (data: URLs only), decoded.
     fn images(&self) -> anyhow::Result<Vec<crate::engine::Image>> {
-        let Content::Parts(parts) = self else { return Ok(Vec::new()) };
+        let Content::Parts(parts) = self else {
+            return Ok(Vec::new());
+        };
         parts
             .iter()
             .filter(|p| p.get("type").and_then(|t| t.as_str()) == Some("image_url"))
             .map(|p| {
-                let url = p["image_url"]["url"].as_str().or_else(|| p["image_url"].as_str()).unwrap_or("");
+                let url = p["image_url"]["url"]
+                    .as_str()
+                    .or_else(|| p["image_url"].as_str())
+                    .unwrap_or("");
                 crate::images::from_data_url(url)
             })
             .collect()
@@ -190,7 +227,9 @@ async fn chat_completions(
     if req.messages.is_empty() {
         return Err(ApiError::bad_request("messages must not be empty"));
     }
-    let model = app.model(req.model.as_deref().filter(|m| !m.is_empty())).map_err(|e| ApiError::not_found(e.to_string()))?;
+    let model = app
+        .model(req.model.as_deref().filter(|m| !m.is_empty()))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
     let mut params = app.default_params();
     if let Some(n) = req.max_completion_tokens.or(req.max_tokens) {
         params.max_new_tokens = n.max(1);
@@ -216,9 +255,18 @@ async fn chat_completions(
     let mut history: Vec<ChatMessage> = req
         .messages
         .iter()
-        .filter(|m| matches!(m.role.as_str(), "system" | "developer" | "user" | "assistant" | "tool"))
+        .filter(|m| {
+            matches!(
+                m.role.as_str(),
+                "system" | "developer" | "user" | "assistant" | "tool"
+            )
+        })
         .map(|m| ChatMessage {
-            role: if m.role == "developer" { "system".into() } else { m.role.clone() },
+            role: if m.role == "developer" {
+                "system".into()
+            } else {
+                m.role.clone()
+            },
             content: m.content.text(),
             tool_calls: m.tool_calls.iter().filter_map(tool_call_in).collect(),
             tool_call_id: m.tool_call_id.clone(),
@@ -228,7 +276,10 @@ async fn chat_completions(
     // Images and files are taken from the latest user message.
     let last_user = req.messages.iter().rev().find(|m| m.role == "user");
     let images = match last_user {
-        Some(m) => m.content.images().map_err(|e| ApiError::bad_request(format!("{e:#}")))?,
+        Some(m) => m
+            .content
+            .images()
+            .map_err(|e| ApiError::bad_request(format!("{e:#}")))?,
         None => Vec::new(),
     };
     let upload = match last_user {
@@ -249,18 +300,26 @@ async fn chat_completions(
         _ => ToolMode::Off,
     };
     if let Some(up) = &upload {
-        let note = up.files.iter().map(|f| format!("[Attached file: {}]", f.display())).collect::<Vec<_>>().join("\n");
+        let note = up
+            .files
+            .iter()
+            .map(|f| format!("[Attached file: {}]", f.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
         if let Some(m) = history.iter_mut().rev().find(|m| m.role == "user") {
             m.content = format!("{}\n\n{note}", m.content);
         }
     }
-    let (request, _dropped) =
-        app.generate(&model, None, &history, images, params, mode).map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
+    let (request, _dropped) = app
+        .generate(&model, None, &history, images, params, mode)
+        .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
 
     let id = format!("chatcmpl-{}", uuid::Uuid::new_v4().simple());
     let created = unix_now();
     if req.stream {
-        Ok(Sse::new(sse_stream(request, id, created, model.id, upload)).keep_alive(KeepAlive::default()).into_response())
+        Ok(Sse::new(sse_stream(request, id, created, model.id, upload))
+            .keep_alive(KeepAlive::default())
+            .into_response())
     } else {
         let _guard = CancelOnDrop(request.cancel.clone());
         let _upload = upload;
@@ -282,7 +341,13 @@ async fn chat_completions(
         }
         let mut message = json!({"role": "assistant", "content": text});
         if !calls.is_empty() {
-            message["tool_calls"] = Value::Array(calls.iter().enumerate().map(|(i, c)| tool_call_out(c, i)).collect());
+            message["tool_calls"] = Value::Array(
+                calls
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| tool_call_out(c, i))
+                    .collect(),
+            );
             if text.trim().is_empty() {
                 message["content"] = Value::Null;
             }
@@ -309,7 +374,13 @@ fn usage(s: &GenStats) -> Value {
            "total_tokens": s.input_tokens + s.output_tokens})
 }
 
-pub fn chunk(id: &str, created: u64, model: &str, delta: Value, finish_reason: Option<&str>) -> Value {
+pub fn chunk(
+    id: &str,
+    created: u64,
+    model: &str,
+    delta: Value,
+    finish_reason: Option<&str>,
+) -> Value {
     json!({"id": id, "object": "chat.completion.chunk", "created": created, "model": model,
            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]})
 }
@@ -347,7 +418,13 @@ fn sse_stream(
         }
         if !st.started {
             st.started = true;
-            let c = chunk(&st.id, st.created, &st.model, json!({"role": "assistant", "content": ""}), None);
+            let c = chunk(
+                &st.id,
+                st.created,
+                &st.model,
+                json!({"role": "assistant", "content": ""}),
+                None,
+            );
             return Some((Ok(SseEvent::default().data(c.to_string())), st));
         }
         {
@@ -358,20 +435,53 @@ fn sse_stream(
             let out = match ev {
                 Event::Status(s) => SseEvent::default().comment(s),
                 // Built-in tool activity, as SSE comments (ignored by OpenAI clients, shown by rai).
-                Event::ToolCall(c) => SseEvent::default().comment(format!("tool_call {}", json!({"name": c.function.name, "arguments": c.function.arguments}))),
-                Event::ToolResult { name, ok, output, .. } => {
-                    let first: String = output.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect();
-                    SseEvent::default().comment(format!("tool_result {}", json!({"name": name, "ok": ok, "summary": first})))
+                Event::ToolCall(c) => SseEvent::default().comment(format!(
+                    "tool_call {}",
+                    json!({"name": c.function.name, "arguments": c.function.arguments})
+                )),
+                Event::ToolResult {
+                    name, ok, output, ..
+                } => {
+                    let first: String = output
+                        .lines()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("")
+                        .chars()
+                        .take(200)
+                        .collect();
+                    SseEvent::default().comment(format!(
+                        "tool_result {}",
+                        json!({"name": name, "ok": ok, "summary": first})
+                    ))
                 }
                 Event::ClientToolCalls(calls) => {
-                    let tc: Vec<Value> = calls.iter().enumerate().map(|(i, c)| tool_call_out(c, i)).collect();
-                    SseEvent::default().data(chunk(&st.id, st.created, &st.model, json!({"tool_calls": tc}), None).to_string())
+                    let tc: Vec<Value> = calls
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| tool_call_out(c, i))
+                        .collect();
+                    SseEvent::default().data(
+                        chunk(
+                            &st.id,
+                            st.created,
+                            &st.model,
+                            json!({"tool_calls": tc}),
+                            None,
+                        )
+                        .to_string(),
+                    )
                 }
-                Event::Token(t) => {
-                    SseEvent::default().data(chunk(&st.id, st.created, &st.model, json!({"content": t}), None).to_string())
-                }
+                Event::Token(t) => SseEvent::default().data(
+                    chunk(&st.id, st.created, &st.model, json!({"content": t}), None).to_string(),
+                ),
                 Event::Done(stats) => {
-                    let mut c = chunk(&st.id, st.created, &st.model, json!({}), Some(finish(&stats)));
+                    let mut c = chunk(
+                        &st.id,
+                        st.created,
+                        &st.model,
+                        json!({}),
+                        Some(finish(&stats)),
+                    );
                     c["usage"] = usage(&stats);
                     // Close the channel so the next poll emits [DONE].
                     st.events.close();
@@ -379,7 +489,8 @@ fn sse_stream(
                 }
                 Event::Error(e) => {
                     st.events.close();
-                    SseEvent::default().data(json!({"error": {"message": e, "type": "rustai_error"}}).to_string())
+                    SseEvent::default()
+                        .data(json!({"error": {"message": e, "type": "rustai_error"}}).to_string())
                 }
             };
             Some((Ok(out), st))

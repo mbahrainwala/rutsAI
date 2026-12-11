@@ -2,7 +2,9 @@
 
 use anyhow::{Result, anyhow, bail};
 
-use super::util::{choose_exact, heading, ln_choose, ln_gamma, normal_cdf, normal_inv, nums_min as check, vals};
+use super::util::{
+    choose_exact, heading, ln_choose, ln_gamma, normal_cdf, normal_inv, nums_min as check, vals,
+};
 use crate::tools::{Access, Args, Ctx, Tool, Ty, fmt_sig, opt, req};
 
 fn fmt(x: f64) -> String {
@@ -14,7 +16,11 @@ fn fmt(x: f64) -> String {
 
 /// A probability: plain decimal unless tiny.
 fn prob(p: f64) -> String {
-    if p != 0.0 && p.abs() < 1e-6 { format!("{p:.6e}") } else { fmt(p) }
+    if p != 0.0 && p.abs() < 1e-6 {
+        format!("{p:.6e}")
+    } else {
+        fmt(p)
+    }
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -27,7 +33,12 @@ pub fn tools() -> Vec<Tool> {
             params: vec![
                 req("n", Ty::Int, "total items"),
                 req("r", Ty::Int, "items chosen"),
-                req("type", Ty::Str, "which count").one_of(&["permutation", "combination", "permutation_repetition", "combination_repetition"]),
+                req("type", Ty::Str, "which count").one_of(&[
+                    "permutation",
+                    "combination",
+                    "permutation_repetition",
+                    "combination_repetition",
+                ]),
             ],
             access: Access::Pure,
             run: combinatorics,
@@ -39,8 +50,21 @@ pub fn tools() -> Vec<Tool> {
                           geometric (p,k), uniform (a,b,x), exponential (rate,x), hypergeometric (N,K,n,k).",
             keywords: "probability distribution binomial normal gaussian bell curve z-score percentile poisson geometric uniform exponential hypergeometric cdf pmf",
             params: vec![
-                req("distribution", Ty::Str, "which distribution").one_of(&["binomial", "normal", "normal_inverse", "poisson", "geometric", "uniform", "exponential", "hypergeometric"]),
-                req("params", Ty::Str, "comma-separated parameters in the order listed"),
+                req("distribution", Ty::Str, "which distribution").one_of(&[
+                    "binomial",
+                    "normal",
+                    "normal_inverse",
+                    "poisson",
+                    "geometric",
+                    "uniform",
+                    "exponential",
+                    "hypergeometric",
+                ]),
+                req(
+                    "params",
+                    Ty::Str,
+                    "comma-separated parameters in the order listed",
+                ),
             ],
             access: Access::Pure,
             run: distribution,
@@ -54,7 +78,11 @@ pub fn tools() -> Vec<Tool> {
                 req("prior_probability", Ty::Num, "P(A)"),
                 req("likelihood", Ty::Num, "P(B|A), e.g. test sensitivity"),
                 opt("marginal_probability", Ty::Num, "P(B)"),
-                opt("false_positive_rate", Ty::Num, "P(B|not A) = 1 − specificity"),
+                opt(
+                    "false_positive_rate",
+                    Ty::Num,
+                    "P(B|not A) = 1 − specificity",
+                ),
             ],
             access: Access::Pure,
             run: bayes,
@@ -64,7 +92,14 @@ pub fn tools() -> Vec<Tool> {
             group: "probability",
             description: "Expected value, variance and standard deviation of a discrete distribution from values and their probabilities.",
             keywords: "expected value mean variance standard deviation discrete random variable payoff",
-            params: vec![req("values", Ty::Str, "comma-separated values, e.g. 1,2,3"), req("probabilities", Ty::Str, "matching probabilities, e.g. 0.2,0.5,0.3")],
+            params: vec![
+                req("values", Ty::Str, "comma-separated values, e.g. 1,2,3"),
+                req(
+                    "probabilities",
+                    Ty::Str,
+                    "matching probabilities, e.g. 0.2,0.5,0.3",
+                ),
+            ],
             access: Access::Pure,
             run: expected,
         },
@@ -74,7 +109,11 @@ pub fn tools() -> Vec<Tool> {
             description: "Markov chain: state distribution after n steps and the steady state. Matrix rows separated by ';' (e.g. '0.7,0.3;0.4,0.6').",
             keywords: "markov chain transition matrix state steady state stationary distribution steps",
             params: vec![
-                req("transition_matrix", Ty::Str, "rows ';' separated, values ',' separated"),
+                req(
+                    "transition_matrix",
+                    Ty::Str,
+                    "rows ';' separated, values ',' separated",
+                ),
                 req("initial_state", Ty::Str, "e.g. 1,0"),
                 req("steps", Ty::Int, "number of steps"),
             ],
@@ -86,7 +125,11 @@ pub fn tools() -> Vec<Tool> {
 
 fn big(ln: f64) -> String {
     let e = (ln / std::f64::consts::LN_10).floor();
-    format!("≈ {:.6}e{}", 10f64.powf(ln / std::f64::consts::LN_10 - e), e)
+    format!(
+        "≈ {:.6}e{}",
+        10f64.powf(ln / std::f64::consts::LN_10 - e),
+        e
+    )
 }
 
 fn combinatorics(_: &Ctx, a: &Args) -> Result<String> {
@@ -106,25 +149,41 @@ fn combinatorics(_: &Ctx, a: &Args) -> Result<String> {
             for i in 0..r {
                 v = v.and_then(|x| x.checked_mul((n - i) as u128));
             }
-            ("P(n, r) = n! / (n − r)!", v, ln_gamma(n as f64 + 1.0) - ln_gamma((n - r) as f64 + 1.0))
+            (
+                "P(n, r) = n! / (n − r)!",
+                v,
+                ln_gamma(n as f64 + 1.0) - ln_gamma((n - r) as f64 + 1.0),
+            )
         }
         "combination" | "c" | "ncr" => {
             if r > n {
                 bail!("r cannot exceed n");
             }
-            ("C(n, r) = n! / (r!(n − r)!)", choose_exact(n, r), ln_choose(n as f64, r as f64))
+            (
+                "C(n, r) = n! / (r!(n − r)!)",
+                choose_exact(n, r),
+                ln_choose(n as f64, r as f64),
+            )
         }
         "permutation_repetition" => {
-            let v = u32::try_from(r).ok().and_then(|r| (n as u128).checked_pow(r));
+            let v = u32::try_from(r)
+                .ok()
+                .and_then(|r| (n as u128).checked_pow(r));
             ("n^r", v, r as f64 * (n as f64).ln())
         }
         "combination_repetition" => {
             if n == 0 {
                 bail!("n must be at least 1");
             }
-            ("C(n + r − 1, r)", choose_exact(n + r - 1, r), ln_choose((n + r - 1) as f64, r as f64))
+            (
+                "C(n + r − 1, r)",
+                choose_exact(n + r - 1, r),
+                ln_choose((n + r - 1) as f64, r as f64),
+            )
         }
-        _ => bail!("unknown type; use permutation, combination, permutation_repetition, combination_repetition"),
+        _ => bail!(
+            "unknown type; use permutation, combination, permutation_repetition, combination_repetition"
+        ),
     };
     let result = match exact {
         Some(x) => {
@@ -140,8 +199,17 @@ fn combinatorics(_: &Ctx, a: &Args) -> Result<String> {
         }
         None => big(ln),
     };
-    let odds = if t.starts_with("comb") || t == "c" || t == "ncr" { exact.map(|x| format!("\nOdds of one specific outcome: 1 in {x}")).unwrap_or_default() } else { String::new() };
-    Ok(format!("{}n = {n}, r = {r}\nFormula: {formula}\n\nResult: {result}{odds}", heading("Combinatorics")))
+    let odds = if t.starts_with("comb") || t == "c" || t == "ncr" {
+        exact
+            .map(|x| format!("\nOdds of one specific outcome: 1 in {x}"))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "{}n = {n}, r = {r}\nFormula: {formula}\n\nResult: {result}{odds}",
+        heading("Combinatorics")
+    ))
 }
 
 fn binom_pmf(n: u64, p: f64, k: u64) -> f64 {
@@ -215,9 +283,17 @@ fn distribution(_: &Ctx, a: &Args) -> Result<String> {
             );
             if let Some(x2) = v.get(3) {
                 let (lo, hi) = (x.min(*x2), x.max(*x2));
-                s += &format!("\n  P({} < X < {}) = {}", fmt(lo), fmt(hi), prob(normal_cdf((hi - m) / sd) - normal_cdf((lo - m) / sd)));
+                s += &format!(
+                    "\n  P({} < X < {}) = {}",
+                    fmt(lo),
+                    fmt(hi),
+                    prob(normal_cdf((hi - m) / sd) - normal_cdf((lo - m) / sd))
+                );
             }
-            s += &format!("\n  Density f(x) = {}", prob((-z * z / 2.0).exp() / (sd * (2.0 * std::f64::consts::PI).sqrt())));
+            s += &format!(
+                "\n  Density f(x) = {}",
+                prob((-z * z / 2.0).exp() / (sd * (2.0 * std::f64::consts::PI).sqrt()))
+            );
             s
         }
         "normal_inverse" | "inverse_normal" | "quantile" => {
@@ -317,8 +393,17 @@ fn distribution(_: &Ctx, a: &Args) -> Result<String> {
             )
         }
         "hypergeometric" => {
-            check(&v, 4, "N (population), K (successes in population), n (draws), k (successes drawn)")?;
-            let (nn, kk, n, k) = (as_count(v[0], "N")?, as_count(v[1], "K")?, as_count(v[2], "n")?, as_count(v[3], "k")?);
+            check(
+                &v,
+                4,
+                "N (population), K (successes in population), n (draws), k (successes drawn)",
+            )?;
+            let (nn, kk, n, k) = (
+                as_count(v[0], "N")?,
+                as_count(v[1], "K")?,
+                as_count(v[2], "n")?,
+                as_count(v[3], "k")?,
+            );
             if kk > nn || n > nn || k > n || k > kk {
                 bail!("need K ≤ N, n ≤ N, k ≤ n and k ≤ K");
             }
@@ -326,7 +411,9 @@ fn distribution(_: &Ctx, a: &Args) -> Result<String> {
                 if n - i > nn - kk {
                     0.0
                 } else {
-                    (ln_choose(kk as f64, i as f64) + ln_choose((nn - kk) as f64, (n - i) as f64) - ln_choose(nn as f64, n as f64)).exp()
+                    (ln_choose(kk as f64, i as f64) + ln_choose((nn - kk) as f64, (n - i) as f64)
+                        - ln_choose(nn as f64, n as f64))
+                    .exp()
                 }
             };
             let cdf: f64 = (0..=k).map(pmf).sum::<f64>().min(1.0);
@@ -339,7 +426,9 @@ fn distribution(_: &Ctx, a: &Args) -> Result<String> {
                 fmt(n as f64 * kk as f64 / nn as f64)
             )
         }
-        _ => bail!("unknown distribution; use binomial, normal, normal_inverse, poisson, geometric, uniform, exponential, hypergeometric"),
+        _ => bail!(
+            "unknown distribution; use binomial, normal, normal_inverse, poisson, geometric, uniform, exponential, hypergeometric"
+        ),
     })
 }
 
@@ -356,7 +445,17 @@ fn bayes(_: &Ctx, a: &Args) -> Result<String> {
         (Some(pb), _) => (pb, String::new()),
         (None, Some(fp)) => {
             let pb = pba * pa + fp * (1.0 - pa);
-            (pb, format!("  P(B) = P(B|A)·P(A) + P(B|¬A)·P(¬A) = {}·{} + {}·{} = {}\n", fmt(pba), fmt(pa), fmt(fp), fmt(1.0 - pa), prob(pb)))
+            (
+                pb,
+                format!(
+                    "  P(B) = P(B|A)·P(A) + P(B|¬A)·P(¬A) = {}·{} + {}·{} = {}\n",
+                    fmt(pba),
+                    fmt(pa),
+                    fmt(fp),
+                    fmt(1.0 - pa),
+                    prob(pb)
+                ),
+            )
         }
         (None, None) => bail!("give marginal_probability P(B), or false_positive_rate P(B|not A)"),
     };
@@ -365,7 +464,14 @@ fn bayes(_: &Ctx, a: &Args) -> Result<String> {
     }
     let post = pba * pa / pb;
     let mut s = heading("Bayes' Theorem")
-        + &format!("P(A|B) = P(B|A)·P(A)/P(B)\n\n  P(A) = {}\n  P(B|A) = {}\n{how}  P(B) = {}\n\nPosterior P(A|B) = {} ({}%)", fmt(pa), fmt(pba), prob(pb), prob(post), fmt_sig(post * 100.0, 5));
+        + &format!(
+            "P(A|B) = P(B|A)·P(A)/P(B)\n\n  P(A) = {}\n  P(B|A) = {}\n{how}  P(B) = {}\n\nPosterior P(A|B) = {} ({}%)",
+            fmt(pa),
+            fmt(pba),
+            prob(pb),
+            prob(post),
+            fmt_sig(post * 100.0, 5)
+        );
     if let Some(fp) = fp {
         let neg = (1.0 - pba) * pa / (1.0 - pb);
         s += &format!(
@@ -394,14 +500,35 @@ fn expected(_: &Ctx, a: &Args) -> Result<String> {
     let ex: f64 = x.iter().zip(&p).map(|(x, p)| x * p).sum();
     let ex2: f64 = x.iter().zip(&p).map(|(x, p)| x * x * p).sum();
     let var = (ex2 - ex * ex).max(0.0);
-    let mut s = heading("Expected Value") + &format!("{:<12} | {:<12} | {:<14}\n{}\n", "X", "P(X)", "X·P(X)", "-".repeat(42));
+    let mut s = heading("Expected Value")
+        + &format!(
+            "{:<12} | {:<12} | {:<14}\n{}\n",
+            "X",
+            "P(X)",
+            "X·P(X)",
+            "-".repeat(42)
+        );
     for (xi, pi) in x.iter().zip(&p) {
-        s += &format!("{:<12} | {:<12} | {:<14}\n", fmt(*xi), fmt(*pi), fmt(xi * pi));
+        s += &format!(
+            "{:<12} | {:<12} | {:<14}\n",
+            fmt(*xi),
+            fmt(*pi),
+            fmt(xi * pi)
+        );
     }
     if (sum - 1.0).abs() > 1e-6 {
-        s += &format!("\nWarning: probabilities sum to {} (expected 1)\n", fmt(sum));
+        s += &format!(
+            "\nWarning: probabilities sum to {} (expected 1)\n",
+            fmt(sum)
+        );
     }
-    s += &format!("\nE(X) = {}\nE(X²) = {}\nVar(X) = {}\nStd dev = {}", fmt(ex), fmt(ex2), fmt(var), fmt(var.sqrt()));
+    s += &format!(
+        "\nE(X) = {}\nE(X²) = {}\nVar(X) = {}\nStd dev = {}",
+        fmt(ex),
+        fmt(ex2),
+        fmt(var),
+        fmt(var.sqrt())
+    );
     Ok(s)
 }
 
@@ -411,7 +538,10 @@ fn parse_matrix(s: &str) -> Result<Vec<Vec<f64>>> {
         let m: Vec<Vec<f64>> = serde_json::from_str(t).map_err(|e| anyhow!("matrix JSON: {e}"))?;
         return Ok(m);
     }
-    t.split([';', '\n']).filter(|r| !r.trim().is_empty()).map(vals).collect()
+    t.split([';', '\n'])
+        .filter(|r| !r.trim().is_empty())
+        .map(vals)
+        .collect()
 }
 
 fn markov(_: &Ctx, a: &Args) -> Result<String> {
@@ -422,7 +552,10 @@ fn markov(_: &Ctx, a: &Args) -> Result<String> {
     }
     let mut state = vals(&a.str("initial_state")?)?;
     if state.len() != n {
-        bail!("initial state has {} entries, matrix is {n}×{n}", state.len());
+        bail!(
+            "initial state has {} entries, matrix is {n}×{n}",
+            state.len()
+        );
     }
     let steps = a.i64("steps")?;
     if !(0..=1_000_000).contains(&steps) {
@@ -435,7 +568,11 @@ fn markov(_: &Ctx, a: &Args) -> Result<String> {
             warn += &format!("Warning: row {i} sums to {} (expected 1)\n", fmt(s));
         }
     }
-    let step = |s: &[f64]| -> Vec<f64> { (0..n).map(|j| (0..n).map(|i| s[i] * m[i][j]).sum()).collect() };
+    let step = |s: &[f64]| -> Vec<f64> {
+        (0..n)
+            .map(|j| (0..n).map(|i| s[i] * m[i][j]).sum())
+            .collect()
+    };
     for _ in 0..steps {
         state = step(&state);
     }
@@ -451,14 +588,26 @@ fn markov(_: &Ctx, a: &Args) -> Result<String> {
             break;
         }
     }
-    let show = |v: &[f64]| format!("[{}]", v.iter().map(|x| fmt_sig(*x, 8)).collect::<Vec<_>>().join(", "));
+    let show = |v: &[f64]| {
+        format!(
+            "[{}]",
+            v.iter()
+                .map(|x| fmt_sig(*x, 8))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     let mut s = heading("Markov Chain") + "Transition matrix:\n";
     for r in &m {
         s += &format!("  {}\n", show(r));
     }
     s += &warn;
     s += &format!("\nState after {steps} step(s): {}\n", show(&state));
-    s += &if converged { format!("Steady state: {}", show(&ss)) } else { "Steady state: none (the chain is periodic or does not converge)".into() };
+    s += &if converged {
+        format!("Steady state: {}", show(&ss))
+    } else {
+        "Steady state: none (the chain is periodic or does not converge)".into()
+    };
     Ok(s)
 }
 
@@ -473,14 +622,53 @@ mod tests {
 
     #[test]
     fn probability() {
-        assert!(run(combinatorics, json!({"n": 49, "r": 6, "type": "combination"})).contains("13,983,816"));
-        assert!(run(combinatorics, json!({"n": 1000, "r": 500, "type": "combination"})).contains("e299"));
-        assert!(run(distribution, json!({"distribution": "binomial", "params": "10, 0.5, 5"})).contains("P(X = 5)  = 0.24609375"));
-        assert!(run(distribution, json!({"distribution": "normal", "params": "100, 15, 130"})).contains("P(X ≤ 130) = 0.97724"));
-        assert!(run(distribution, json!({"distribution": "normal_inverse", "params": "0, 1, 0.975"})).contains("z = 1.959964"));
-        let b = run(bayes, json!({"prior_probability": 0.01, "likelihood": 0.9, "false_positive_rate": 0.05}));
+        assert!(
+            run(
+                combinatorics,
+                json!({"n": 49, "r": 6, "type": "combination"})
+            )
+            .contains("13,983,816")
+        );
+        assert!(
+            run(
+                combinatorics,
+                json!({"n": 1000, "r": 500, "type": "combination"})
+            )
+            .contains("e299")
+        );
+        assert!(
+            run(
+                distribution,
+                json!({"distribution": "binomial", "params": "10, 0.5, 5"})
+            )
+            .contains("P(X = 5)  = 0.24609375")
+        );
+        assert!(
+            run(
+                distribution,
+                json!({"distribution": "normal", "params": "100, 15, 130"})
+            )
+            .contains("P(X ≤ 130) = 0.97724")
+        );
+        assert!(
+            run(
+                distribution,
+                json!({"distribution": "normal_inverse", "params": "0, 1, 0.975"})
+            )
+            .contains("z = 1.959964")
+        );
+        let b = run(
+            bayes,
+            json!({"prior_probability": 0.01, "likelihood": 0.9, "false_positive_rate": 0.05}),
+        );
         assert!(b.contains("Posterior P(A|B) = 0.1538461"), "{b}");
-        let m = run(markov, json!({"transition_matrix": "0.9,0.1;0.5,0.5", "initial_state": "1,0", "steps": 1}));
-        assert!(m.contains("[0.9, 0.1]") && m.contains("Steady state: [0.83333333, 0.16666667]"), "{m}");
+        let m = run(
+            markov,
+            json!({"transition_matrix": "0.9,0.1;0.5,0.5", "initial_state": "1,0", "steps": 1}),
+        );
+        assert!(
+            m.contains("[0.9, 0.1]") && m.contains("Steady state: [0.83333333, 0.16666667]"),
+            "{m}"
+        );
     }
 }

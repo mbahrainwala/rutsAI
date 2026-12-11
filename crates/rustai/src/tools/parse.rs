@@ -18,7 +18,14 @@ pub struct Call {
 }
 
 /// Markers that start a tool call anywhere in the output.
-const MARKERS: &[&str] = &["<tool_call>", "<|tool_call|>", "[TOOL_CALLS]", "<function=", "<|python_tag|>", "<tool_calls>"];
+const MARKERS: &[&str] = &[
+    "<tool_call>",
+    "<|tool_call|>",
+    "[TOOL_CALLS]",
+    "<function=",
+    "<|python_tag|>",
+    "<tool_calls>",
+];
 
 /// Text after the model's reasoning block (`<think>…</think>`), where calls belong.
 fn after_thinking(text: &str) -> &str {
@@ -33,7 +40,11 @@ fn after_thinking(text: &str) -> &str {
 pub fn extract(text: &str) -> (String, Vec<Call>) {
     let think_len = text.len() - after_thinking(text).len();
     let body = &text[think_len..];
-    if let Some((at, _)) = MARKERS.iter().filter_map(|m| body.find(m).map(|i| (i, *m))).min_by_key(|(i, _)| *i) {
+    if let Some((at, _)) = MARKERS
+        .iter()
+        .filter_map(|m| body.find(m).map(|i| (i, *m)))
+        .min_by_key(|(i, _)| *i)
+    {
         let calls = parse_marked(&body[at..]);
         if !calls.is_empty() {
             return (text[..think_len + at].trim_end().to_string(), calls);
@@ -41,7 +52,11 @@ pub fn extract(text: &str) -> (String, Vec<Call>) {
     }
     // A reply that is nothing but a JSON call (Llama 3.x style), possibly fenced.
     let t = body.trim();
-    let t = t.strip_prefix("```json").or_else(|| t.strip_prefix("```")).map(|s| s.trim_end_matches("```").trim()).unwrap_or(t);
+    let t = t
+        .strip_prefix("```json")
+        .or_else(|| t.strip_prefix("```"))
+        .map(|s| s.trim_end_matches("```").trim())
+        .unwrap_or(t);
     if t.starts_with('{') || t.starts_with('[') {
         let calls = json_calls(t);
         if !calls.is_empty() {
@@ -54,7 +69,11 @@ pub fn extract(text: &str) -> (String, Vec<Call>) {
 fn parse_marked(s: &str) -> Vec<Call> {
     let mut calls = Vec::new();
     // <tool_call> blocks (possibly several; the closing tag may be missing at end of output).
-    for (open, close) in [("<tool_call>", "</tool_call>"), ("<|tool_call|>", "<|/tool_call|>"), ("<tool_calls>", "</tool_calls>")] {
+    for (open, close) in [
+        ("<tool_call>", "</tool_call>"),
+        ("<|tool_call|>", "<|/tool_call|>"),
+        ("<tool_calls>", "</tool_calls>"),
+    ] {
         let mut rest = s;
         while let Some(i) = rest.find(open) {
             let after = &rest[i + open.len()..];
@@ -77,7 +96,10 @@ fn parse_marked(s: &str) -> Vec<Call> {
                 if let Some((name, args)) = part.split_once("[ARGS]")
                     && let Some(v) = first_json(args)
                 {
-                    calls.push(Call { name: name.trim().to_string(), arguments: v });
+                    calls.push(Call {
+                        name: name.trim().to_string(),
+                        arguments: v,
+                    });
                 }
             }
             return calls;
@@ -95,7 +117,11 @@ fn parse_marked(s: &str) -> Vec<Call> {
 
 fn block_calls(inner: &str) -> Vec<Call> {
     let t = inner.trim();
-    if t.contains("<function=") { xml_calls(t) } else { json_calls(t) }
+    if t.contains("<function=") {
+        xml_calls(t)
+    } else {
+        json_calls(t)
+    }
 }
 
 /// `<function=NAME><parameter=K>V</parameter>…</function>` (values may span lines).
@@ -114,12 +140,20 @@ fn xml_calls(s: &str) -> Vec<Call> {
             let pa = &b[p + "<parameter=".len()..];
             let Some(pgt) = pa.find('>') else { break };
             let key = pa[..pgt].trim().trim_matches('"').to_string();
-            let val_end = pa.find("</parameter>").unwrap_or_else(|| pa[pgt + 1..].find("<parameter=").map(|x| x + pgt + 1).unwrap_or(pa.len()));
+            let val_end = pa.find("</parameter>").unwrap_or_else(|| {
+                pa[pgt + 1..]
+                    .find("<parameter=")
+                    .map(|x| x + pgt + 1)
+                    .unwrap_or(pa.len())
+            });
             let raw = pa[pgt + 1..val_end].trim_matches('\n');
             args.insert(key, xml_value(raw));
             b = &pa[val_end.min(pa.len())..];
         }
-        calls.push(Call { name, arguments: Value::Object(args) });
+        calls.push(Call {
+            name,
+            arguments: Value::Object(args),
+        });
         rest = &after[body_end..];
     }
     calls
@@ -128,10 +162,15 @@ fn xml_calls(s: &str) -> Vec<Call> {
 /// Parameter text → JSON value: numbers, booleans, arrays/objects stay typed; the rest is text.
 fn xml_value(raw: &str) -> Value {
     let t = raw.trim();
-    if t.starts_with('{') || t.starts_with('[') || t == "true" || t == "false" || t == "null" || t.parse::<f64>().is_ok() {
-        if let Ok(v) = serde_json::from_str::<Value>(t) {
-            return v;
-        }
+    if (t.starts_with('{')
+        || t.starts_with('[')
+        || t == "true"
+        || t == "false"
+        || t == "null"
+        || t.parse::<f64>().is_ok())
+        && let Ok(v) = serde_json::from_str::<Value>(t)
+    {
+        return v;
     }
     Value::String(raw.to_string())
 }
@@ -149,7 +188,8 @@ fn json_calls(s: &str) -> Vec<Call> {
                     Value::Array(items) => calls.extend(items.iter().filter_map(call_from)),
                     v => calls.extend(call_from(&v)),
                 }
-                rest = rest[used..].trim_start_matches(|c: char| c.is_whitespace() || c == ',' || c == ';');
+                rest = rest[used..]
+                    .trim_start_matches(|c: char| c.is_whitespace() || c == ',' || c == ';');
             }
             _ => {
                 // Models sometimes double the closing brace or add text; try a repaired parse.
@@ -201,12 +241,20 @@ fn call_from(v: &Value) -> Option<Call> {
     if name.is_empty() {
         return None;
     }
-    let args = f.get("arguments").or_else(|| f.get("parameters")).or_else(|| f.get("args")).cloned().unwrap_or(Value::Object(Map::new()));
+    let args = f
+        .get("arguments")
+        .or_else(|| f.get("parameters"))
+        .or_else(|| f.get("args"))
+        .cloned()
+        .unwrap_or(Value::Object(Map::new()));
     let args = match args {
         Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::String(s)),
         v => v,
     };
-    Some(Call { name, arguments: args })
+    Some(Call {
+        name,
+        arguments: args,
+    })
 }
 
 /// Streams visible text while holding back anything that may be the start of a tool call.
@@ -224,7 +272,10 @@ pub struct StreamFilter {
 
 impl StreamFilter {
     pub fn new() -> Self {
-        Self { at_start: true, ..Default::default() }
+        Self {
+            at_start: true,
+            ..Default::default()
+        }
     }
 
     /// Feed a chunk; returns text safe to show now.
@@ -272,10 +323,14 @@ impl StreamFilter {
                 return out;
             }
             // A reply opening with JSON may be a bare call: decide at the end.
-            if t.starts_with('{') || t.starts_with("```json") || (t.starts_with('[') && !t.starts_with("[TOOL")) {
+            if t.starts_with('{')
+                || t.starts_with("```json")
+                || (t.starts_with('[') && !t.starts_with("[TOOL"))
+            {
                 return out;
             }
-            if "```json".starts_with(t) || "[TOOL_CALLS]".starts_with(t) || "<think>".starts_with(t) {
+            if "```json".starts_with(t) || "[TOOL_CALLS]".starts_with(t) || "<think>".starts_with(t)
+            {
                 return out;
             }
             self.at_start = false;
@@ -319,15 +374,22 @@ mod tests {
     use serde_json::json;
 
     fn c(name: &str, a: Value) -> Call {
-        Call { name: name.into(), arguments: a }
+        Call {
+            name: name.into(),
+            arguments: a,
+        }
     }
 
     #[test]
     fn hermes() {
-        let (t, calls) = extract("Let me compute.\n<tool_call>\n{\"name\": \"calculate\", \"arguments\": {\"expression\": \"2+2\"}}\n</tool_call>");
+        let (t, calls) = extract(
+            "Let me compute.\n<tool_call>\n{\"name\": \"calculate\", \"arguments\": {\"expression\": \"2+2\"}}\n</tool_call>",
+        );
         assert_eq!(t, "Let me compute.");
         assert_eq!(calls, vec![c("calculate", json!({"expression": "2+2"}))]);
-        let (_, calls) = extract("<tool_call>{\"name\":\"a\",\"arguments\":{}}</tool_call>\n<tool_call>{\"name\":\"b\",\"arguments\":\"{\\\"x\\\":1}\"}</tool_call>");
+        let (_, calls) = extract(
+            "<tool_call>{\"name\":\"a\",\"arguments\":{}}</tool_call>\n<tool_call>{\"name\":\"b\",\"arguments\":\"{\\\"x\\\":1}\"}</tool_call>",
+        );
         assert_eq!(calls, vec![c("a", json!({})), c("b", json!({"x": 1}))]);
     }
 
@@ -336,16 +398,37 @@ mod tests {
         let out = "<think>need math</think>\n\n<tool_call>\n<function=calculate>\n<parameter=expression>\n2 ^ 10\n</parameter>\n<parameter=precise>\ntrue\n</parameter>\n</function>\n</tool_call>";
         let (t, calls) = extract(out);
         assert_eq!(t, "<think>need math</think>");
-        assert_eq!(calls, vec![c("calculate", json!({"expression": "2 ^ 10", "precise": true}))]);
+        assert_eq!(
+            calls,
+            vec![c(
+                "calculate",
+                json!({"expression": "2 ^ 10", "precise": true})
+            )]
+        );
     }
 
     #[test]
     fn mistral_phi_llama() {
-        assert_eq!(extract("[TOOL_CALLS][{\"name\": \"f\", \"arguments\": {\"a\": 1}}]").1, vec![c("f", json!({"a": 1}))]);
-        assert_eq!(extract("[TOOL_CALLS]f[ARGS]{\"a\": 1}").1, vec![c("f", json!({"a": 1}))]);
-        assert_eq!(extract("<|tool_call|>[{\"name\": \"f\", \"arguments\": {}}]<|/tool_call|>").1, vec![c("f", json!({}))]);
-        assert_eq!(extract("{\"name\": \"f\", \"parameters\": {\"q\": \"x\"}}").1, vec![c("f", json!({"q": "x"}))]);
-        assert_eq!(extract("```json\n{\"name\": \"f\", \"arguments\": {}}\n```").1, vec![c("f", json!({}))]);
+        assert_eq!(
+            extract("[TOOL_CALLS][{\"name\": \"f\", \"arguments\": {\"a\": 1}}]").1,
+            vec![c("f", json!({"a": 1}))]
+        );
+        assert_eq!(
+            extract("[TOOL_CALLS]f[ARGS]{\"a\": 1}").1,
+            vec![c("f", json!({"a": 1}))]
+        );
+        assert_eq!(
+            extract("<|tool_call|>[{\"name\": \"f\", \"arguments\": {}}]<|/tool_call|>").1,
+            vec![c("f", json!({}))]
+        );
+        assert_eq!(
+            extract("{\"name\": \"f\", \"parameters\": {\"q\": \"x\"}}").1,
+            vec![c("f", json!({"q": "x"}))]
+        );
+        assert_eq!(
+            extract("```json\n{\"name\": \"f\", \"arguments\": {}}\n```").1,
+            vec![c("f", json!({}))]
+        );
     }
 
     #[test]
@@ -366,7 +449,13 @@ mod tests {
     fn filter_hides_calls() {
         let mut f = StreamFilter::new();
         let mut shown = String::new();
-        for ch in ["Let me ", "check.", "\n<tool", "_call>\n{\"name\"", ": \"x\"}"] {
+        for ch in [
+            "Let me ",
+            "check.",
+            "\n<tool",
+            "_call>\n{\"name\"",
+            ": \"x\"}",
+        ] {
             shown += &f.push(ch);
         }
         shown += &f.finish(true);
@@ -388,6 +477,9 @@ mod tests {
         // Thinking is streamed, even if it mentions markers.
         let mut f = StreamFilter::new();
         let s = f.push("<think>maybe <tool_call>?</think>Answer");
-        assert_eq!(s + &f.finish(false), "<think>maybe <tool_call>?</think>Answer");
+        assert_eq!(
+            s + &f.finish(false),
+            "<think>maybe <tool_call>?</think>Answer"
+        );
     }
 }

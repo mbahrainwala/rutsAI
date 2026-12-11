@@ -39,10 +39,15 @@ fn lib_path(data_dir: &Path) -> PathBuf {
 /// Download PDFium from the pdfium-binaries project on first use.
 fn install(ctx: &Ctx, dest: &Path) -> Result<()> {
     if !ctx.policy.network {
-        bail!("reading PDFs needs the PDFium library, downloaded once (~5 MB) — but internet access is off (tools.network = false). Turn it on once, or place {} manually", dest.display());
+        bail!(
+            "reading PDFs needs the PDFium library, downloaded once (~5 MB) — but internet access is off (tools.network = false). Turn it on once, or place {} manually",
+            dest.display()
+        );
     }
     let (asset, inner) = platform_asset()?;
-    let url = format!("https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F{PDFIUM_BUILD}/{asset}");
+    let url = format!(
+        "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F{PDFIUM_BUILD}/{asset}"
+    );
     tracing::info!("downloading PDFium from {url}");
     let f = ctx.http.get(&url, 64 << 20)?;
     if f.status != 200 {
@@ -74,26 +79,38 @@ pub fn pdfium(ctx: &Ctx) -> Result<&'static Pdfium> {
     if !path.exists() {
         install(ctx, &path).context("could not install PDFium")?;
     }
-    let b = Pdfium::bind_to_library(&path).map_err(|e| anyhow!("could not load {}: {e}", path.display()))?;
+    let b = Pdfium::bind_to_library(&path)
+        .map_err(|e| anyhow!("could not load {}: {e}", path.display()))?;
     Ok(PDFIUM.get_or_init(|| Pdfium::new(b)))
 }
 
 fn open<'a>(p: &'a Pdfium, bytes: &'a [u8], password: Option<&str>) -> Result<PdfDocument<'a>> {
-    p.load_pdf_from_byte_slice(bytes, password).map_err(|e| match e {
-        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
-            anyhow!(if password.is_some() { "wrong password for this PDF" } else { "this PDF is password-protected; pass its password" })
-        }
-        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => anyhow!("not a valid PDF (damaged or a different format)"),
-        e => anyhow!("cannot open PDF: {e}"),
-    })
+    p.load_pdf_from_byte_slice(bytes, password)
+        .map_err(|e| match e {
+            PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
+                anyhow!(if password.is_some() {
+                    "wrong password for this PDF"
+                } else {
+                    "this PDF is password-protected; pass its password"
+                })
+            }
+            PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::FormatError) => {
+                anyhow!("not a valid PDF (damaged or a different format)")
+            }
+            e => anyhow!("cannot open PDF: {e}"),
+        })
 }
 
 /// Render a page for OCR at ~200 dpi (capped).
 fn render(page: &PdfPage) -> Result<image::DynamicImage> {
     let w_in = page.width().value / 72.0;
     let px = ((w_in * 200.0) as i32).clamp(800, 3400);
-    let cfg = PdfRenderConfig::new().set_target_width(px).set_maximum_height(4400);
-    page.render_with_config(&cfg)?.as_image().map_err(|e| anyhow!("render failed: {e}"))
+    let cfg = PdfRenderConfig::new()
+        .set_target_width(px)
+        .set_maximum_height(4400);
+    page.render_with_config(&cfg)?
+        .as_image()
+        .map_err(|e| anyhow!("render failed: {e}"))
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -118,7 +135,10 @@ pub fn tools() -> Vec<Tool> {
             group: "documents",
             description: "PDF properties: title, author, dates, producer, page count and size, encryption, outline (bookmarks), and whether pages have a text layer or are scans.",
             keywords: "pdf metadata properties pages author title info outline bookmarks",
-            params: vec![req("source", Ty::Str, "file path, URL, or base64: content"), opt("password", Ty::Str, "password for protected PDFs")],
+            params: vec![
+                req("source", Ty::Str, "file path, URL, or base64: content"),
+                opt("password", Ty::Str, "password for protected PDFs"),
+            ],
             access: Access::ReadFiles,
             run: pdf_metadata,
         },
@@ -129,7 +149,11 @@ const MAX_OUT: usize = 120_000;
 
 fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
     let src = load(ctx, &a.str("source")?)?;
-    if !src.bytes.starts_with(b"%PDF") && !src.bytes[..src.bytes.len().min(1024)].windows(4).any(|w| w == b"%PDF") {
+    if !src.bytes.starts_with(b"%PDF")
+        && !src.bytes[..src.bytes.len().min(1024)]
+            .windows(4)
+            .any(|w| w == b"%PDF")
+    {
         bail!("{} is not a PDF", src.name);
     }
     let p = pdfium(ctx)?;
@@ -137,7 +161,11 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
     let doc = open(p, &src.bytes, pw.as_deref())?;
     let total = doc.pages().len() as i64;
     let start = a.opt_i64("startPage")?.filter(|x| *x > 0).unwrap_or(1);
-    let end = a.opt_i64("endPage")?.filter(|x| *x > 0).unwrap_or(total).min(total);
+    let end = a
+        .opt_i64("endPage")?
+        .filter(|x| *x > 0)
+        .unwrap_or(total)
+        .min(total);
     if start > end {
         bail!("page range {start}–{end} is empty (the PDF has {total} pages)");
     }
@@ -149,7 +177,14 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
     for i in start..=end {
         let page = doc.pages().get((i - 1) as _)?;
         let mut text = page.text().map(|t| t.all()).unwrap_or_default();
-        let thin = text.split_whitespace().map(|w| w.len()).sum::<usize>() < 25;
+        // OCR pages with no text layer, or a token one over an image (scans with a stamped header).
+        let chars = text.split_whitespace().map(|w| w.len()).sum::<usize>();
+        let thin = chars == 0
+            || (chars < 25
+                && page
+                    .objects()
+                    .iter()
+                    .any(|o| o.object_type() == PdfPageObjectType::Image));
         if (force || thin) && ocr_err.is_none() {
             match render(&page).and_then(|img| ocr::recognize(&img)) {
                 Ok(t) if !t.trim().is_empty() => {
@@ -163,16 +198,30 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
         if text.trim().is_empty() {
             empty_pages.push(i);
         }
-        let clean: String = text.replace('\r', "\n").replace('\u{2}', "").lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+        let clean: String = text
+            .replace('\r', "\n")
+            .replace('\u{2}', "")
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n");
         out += &format!("\n--- Page {i} ---\n{}\n", clean.trim());
         last = i;
         if out.len() > MAX_OUT {
             break;
         }
     }
-    let mut head = heading("PDF Text") + &format!("Source: {}\nPages: {total} total, extracted {start}–{last}\n", src.name, );
+    let mut head = heading("PDF Text")
+        + &format!(
+            "Source: {}\nPages: {total} total, extracted {start}–{last}\n",
+            src.name,
+        );
     if !ocr_pages.is_empty() {
-        head += &format!("OCR ({}) used on page(s): {}\n", ocr::engine_name(), ranges(&ocr_pages));
+        head += &format!(
+            "OCR ({}) used on page(s): {}\n",
+            ocr::engine_name(),
+            ranges(&ocr_pages)
+        );
     }
     if !empty_pages.is_empty() {
         head += &format!("No text found on page(s): {}\n", ranges(&empty_pages));
@@ -181,7 +230,10 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
         head += &format!("OCR unavailable: {e}\n");
     }
     if last < end {
-        head += &format!("Output limit reached — continue with startPage={}\n", last + 1);
+        head += &format!(
+            "Output limit reached — continue with startPage={}\n",
+            last + 1
+        );
     }
     Ok(head + &out)
 }
@@ -195,7 +247,11 @@ fn ranges(v: &[i64]) -> String {
         while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
             j += 1;
         }
-        parts.push(if i == j { v[i].to_string() } else { format!("{}–{}", v[i], v[j]) });
+        parts.push(if i == j {
+            v[i].to_string()
+        } else {
+            format!("{}–{}", v[i], v[j])
+        });
         i = j + 1;
     }
     parts.join(", ")
@@ -220,8 +276,17 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
     let pw = a.opt_str("password");
     let doc = open(p, &src.bytes, pw.as_deref())?;
     let m = doc.metadata();
-    let tag = |t: PdfDocumentMetadataTagType| m.get(t).map(|x| x.value().trim().to_string()).filter(|v| !v.is_empty());
-    let mut s = heading("PDF Metadata") + &format!("Source: {}\nFile size: {}\n", src.name, size(src.bytes.len() as u64));
+    let tag = |t: PdfDocumentMetadataTagType| {
+        m.get(t)
+            .map(|x| x.value().trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let mut s = heading("PDF Metadata")
+        + &format!(
+            "Source: {}\nFile size: {}\n",
+            src.name,
+            size(src.bytes.len() as u64)
+        );
     for (label, t, date) in [
         ("Title", PdfDocumentMetadataTagType::Title, false),
         ("Author", PdfDocumentMetadataTagType::Author, false),
@@ -230,7 +295,11 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
         ("Creator", PdfDocumentMetadataTagType::Creator, false),
         ("Producer", PdfDocumentMetadataTagType::Producer, false),
         ("Created", PdfDocumentMetadataTagType::CreationDate, true),
-        ("Modified", PdfDocumentMetadataTagType::ModificationDate, true),
+        (
+            "Modified",
+            PdfDocumentMetadataTagType::ModificationDate,
+            true,
+        ),
     ] {
         if let Some(v) = tag(t) {
             s += &format!("{label}: {}\n", if date { pdf_date(&v) } else { v });
@@ -238,7 +307,9 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
     }
     let pages = doc.pages();
     let n = pages.len();
-    s += &format!("PDF version: {:?}\nPages: {n}\n", doc.version()).replace("Pdf1_", "1.").replace("Pdf2_", "2.");
+    s += &format!("PDF version: {:?}\nPages: {n}\n", doc.version())
+        .replace("Pdf1_", "1.")
+        .replace("Pdf2_", "2.");
     if n > 0 {
         let first = pages.get(0)?;
         let (w, h) = (first.width().value, first.height().value);
@@ -249,10 +320,28 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
             (842, 1191) => " (A3)",
             _ => "",
         };
-        s += &format!("Page size: {:.1} × {:.1} in{name}{}\n", w / 72.0, h / 72.0, if w > h { ", landscape" } else { "" });
+        s += &format!(
+            "Page size: {:.1} × {:.1} in{name}{}\n",
+            w / 72.0,
+            h / 72.0,
+            if w > h { ", landscape" } else { "" }
+        );
         // Sample up to 5 pages for a text layer.
         let sample: Vec<i32> = (0..n).take(5).collect();
-        let with_text = sample.iter().filter(|i| pages.get(**i as _).ok().map(|p| p.text().map(|t| t.all().split_whitespace().count() > 5).unwrap_or(false)).unwrap_or(false)).count();
+        let with_text = sample
+            .iter()
+            .filter(|i| {
+                pages
+                    .get(**i as _)
+                    .ok()
+                    .map(|p| {
+                        p.text()
+                            .map(|t| !t.all().trim().is_empty())
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false)
+            })
+            .count();
         s += &format!(
             "Text layer: {}\n",
             match with_text {
@@ -263,12 +352,24 @@ fn pdf_metadata(ctx: &Ctx, a: &Args) -> Result<String> {
         );
     }
     let perms = doc.permissions();
-    if let Ok(sec) = perms.security_handler_revision() {
-        s += &format!("Encrypted: yes (security handler revision {sec:?})\n");
+    match perms.security_handler_revision() {
+        Ok(PdfSecurityHandlerRevision::Unprotected) | Err(_) => s += "Encrypted: no\n",
+        Ok(rev) => s += &format!("Encrypted: yes ({rev:?})\n"),
     }
-    let marks: Vec<String> = doc.bookmarks().iter().take(40).filter_map(|b| b.title()).collect();
+    let marks: Vec<String> = doc
+        .bookmarks()
+        .iter()
+        .take(40)
+        .filter_map(|b| b.title())
+        .collect();
     if !marks.is_empty() {
-        s += &format!("\nOutline:\n{}", marks.iter().map(|t| format!("  • {t}\n")).collect::<String>());
+        s += &format!(
+            "\nOutline:\n{}",
+            marks
+                .iter()
+                .map(|t| format!("  • {t}\n"))
+                .collect::<String>()
+        );
     }
     Ok(s.trim_end().to_string())
 }
@@ -281,5 +382,76 @@ mod tests {
     fn helpers() {
         assert_eq!(ranges(&[1, 2, 3, 5, 7, 8]), "1–3, 5, 7–8");
         assert_eq!(pdf_date("D:20240131143000+01'00'"), "2024-01-31 14:30");
+    }
+
+    /// Minimal one-page PDF whose only content is a JPEG (no text layer).
+    fn image_pdf(jpeg: &[u8], w: u32, h: u32) -> Vec<u8> {
+        let mut out: Vec<u8> = b"%PDF-1.4\n".to_vec();
+        let mut offs = Vec::new();
+        let content = format!("q 612 0 0 {} 0 0 cm /Im0 Do Q", 612 * h / w);
+        let objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>", 612 * h / w).into_bytes(),
+            [format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n", jpeg.len()).into_bytes(), jpeg.to_vec(), b"\nendstream".to_vec()].concat(),
+            [format!("<< /Length {} >>\nstream\n", content.len()).into_bytes(), content.into_bytes(), b"\nendstream".to_vec()].concat(),
+        ];
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(out.len());
+            out.extend(format!("{} 0 obj\n", i + 1).into_bytes());
+            out.extend(o);
+            out.extend(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).into_bytes());
+        for o in offs {
+            out.extend(format!("{o:010} 00000 n \n").into_bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .into_bytes(),
+        );
+        out
+    }
+
+    /// Downloads PDFium on first run. `cargo test -p rustai pdf_live -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn pdf_live() {
+        use base64::Engine;
+        let ctx = Ctx::test();
+        let url = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+        let t = pdf_to_text(&ctx, &Args::of(serde_json::json!({"source": url}))).unwrap();
+        println!("{t}");
+        assert!(t.contains("Dummy PDF file") && !t.contains("OCR ("), "{t}");
+        let m = pdf_metadata(&ctx, &Args::of(serde_json::json!({"source": url}))).unwrap();
+        println!("{m}");
+        assert!(
+            m.contains("Pages: 1") && m.contains("Text layer: yes") && m.contains("Encrypted: no"),
+            "{m}"
+        );
+        // Scanned-style PDF: render page 1 to JPEG, wrap it in an image-only PDF, OCR it back.
+        let bytes = ctx.http.get(url, 1 << 20).unwrap().body;
+        let p = pdfium(&ctx).unwrap();
+        let doc = open(p, &bytes, None).unwrap();
+        let img = render(&doc.pages().get(0).unwrap()).unwrap().to_rgb8();
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 90)
+            .encode_image(&img)
+            .unwrap();
+        let scan = image_pdf(&jpg, img.width(), img.height());
+        let b64 = format!(
+            "base64:{}",
+            base64::engine::general_purpose::STANDARD.encode(&scan)
+        );
+        let o = pdf_to_text(&ctx, &Args::of(serde_json::json!({"source": b64}))).unwrap();
+        println!("{o}");
+        assert!(
+            o.contains("OCR (") && o.to_lowercase().contains("dummy pdf"),
+            "{o}"
+        );
     }
 }

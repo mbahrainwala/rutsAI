@@ -43,7 +43,14 @@ pub struct Turn {
 pub fn start(engine: &Engine, kit: &Arc<Toolkit>, turn: Turn) -> Request {
     let cancel = Arc::new(AtomicBool::new(false));
     if matches!(turn.mode, ToolMode::Off) {
-        return engine.submit(turn.target, turn.messages, turn.images, None, turn.params, cancel);
+        return engine.submit(
+            turn.target,
+            turn.messages,
+            turn.images,
+            None,
+            turn.params,
+            cancel,
+        );
     }
     let (tx, rx) = unbounded_channel();
     let engine = engine.clone();
@@ -53,13 +60,36 @@ pub fn start(engine: &Engine, kit: &Arc<Toolkit>, turn: Turn) -> Request {
         .name("tool-agent".into())
         .spawn(move || {
             let tx2 = tx.clone();
-            if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&engine, &kit, turn, &tx, &flag))) {
-                let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
-                let _ = tx2.send(Event::Error(format!("tool loop crashed: {}", msg.unwrap_or_default())));
+            if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run(&engine, &kit, turn, &tx, &flag)
+            })) {
+                let msg = e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+                let _ = tx2.send(Event::Error(format!(
+                    "tool loop crashed: {}",
+                    msg.unwrap_or_default()
+                )));
             }
         })
         .expect("spawn tool thread");
     Request { events: rx, cancel }
+}
+
+/// Small models tend to do arithmetic "in their head" (and get it wrong) even with a calculator
+/// offered; one sentence in the system prompt makes them reach for the tools.
+const TOOL_HINT: &str = "You have tools. When one fits (calculations, unit or date math, reading files, looking up current information), call it instead of working the answer out yourself, then answer from its result.";
+
+fn add_tool_hint(messages: &mut Vec<ChatMessage>) {
+    match messages.first_mut() {
+        Some(m) if m.role == "system" => {
+            if !m.content.contains(TOOL_HINT) {
+                m.content = format!("{}\n\n{TOOL_HINT}", m.content.trim_end());
+            }
+        }
+        _ => messages.insert(0, ChatMessage::new("system", TOOL_HINT)),
+    }
 }
 
 /// Running totals across rounds.
@@ -86,7 +116,11 @@ impl Totals {
             input_tokens: self.input,
             output_tokens: self.output,
             ttft_ms: self.ttft_ms.unwrap_or(0.0),
-            tokens_per_sec: if self.gen_secs > 0.0 { self.output as f32 / self.gen_secs } else { 0.0 },
+            tokens_per_sec: if self.gen_secs > 0.0 {
+                self.output as f32 / self.gen_secs
+            } else {
+                0.0
+            },
             finish_reason: finish.into(),
         }
     }
@@ -100,11 +134,11 @@ fn definitions(tools: &[&Tool]) -> Value {
 /// e.g. "and in Paris?").
 fn selection_query(messages: &[ChatMessage]) -> String {
     let users: Vec<&ChatMessage> = messages.iter().filter(|m| m.role == "user").collect();
-    let Some(last) = users.last() else { return String::new() };
+    let Some(last) = users.last() else {
+        return String::new();
+    };
     let mut q = last.content.clone();
-    if select::tokens(&q).len() < 4
-        && users.len() > 1
-    {
+    if select::tokens(&q).len() < 4 && users.len() > 1 {
         q = format!("{} {}", users[users.len() - 2].content, q);
     }
     q
@@ -113,13 +147,32 @@ fn selection_query(messages: &[ChatMessage]) -> String {
 fn estimate(messages: &[ChatMessage], tools: &Value) -> usize {
     messages
         .iter()
-        .map(|m| session::estimate_tokens(m) + m.tool_calls.iter().map(|c| c.function.arguments.to_string().len() / 3 + 10).sum::<usize>())
+        .map(|m| {
+            session::estimate_tokens(m)
+                + m.tool_calls
+                    .iter()
+                    .map(|c| c.function.arguments.to_string().len() / 3 + 10)
+                    .sum::<usize>()
+        })
         .sum::<usize>()
         + tools.to_string().len() / 3
 }
 
-fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, cancel: &Arc<AtomicBool>) {
-    let Turn { target, mut messages, images, params, mode, prompt_budget } = turn;
+fn run(
+    engine: &Engine,
+    kit: &Toolkit,
+    turn: Turn,
+    tx: &UnboundedSender<Event>,
+    cancel: &Arc<AtomicBool>,
+) {
+    let Turn {
+        target,
+        mut messages,
+        images,
+        params,
+        mode,
+        prompt_budget,
+    } = turn;
     let (ctx, client_tools): (Option<Ctx>, Option<Arc<Value>>) = match mode {
         ToolMode::Builtin(scope) => (Some(kit.ctx(scope)), None),
         ToolMode::Client(v) => (None, Some(v)),
@@ -133,6 +186,7 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             active.push(f);
         }
         tracing::debug!(tools = ?active.iter().map(|t| t.name).collect::<Vec<_>>(), "tools offered");
+        add_tool_hint(&mut messages);
     }
     let mut totals = Totals::default();
     let mut shown_text = false;
@@ -145,7 +199,14 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             None if round < max_rounds => Some(Arc::new(definitions(&active))),
             None => None, // last round: answer with what you have
         };
-        let mut req = engine.submit(target.clone(), messages.clone(), images.clone(), tools_json, params.clone(), cancel.clone());
+        let mut req = engine.submit(
+            target.clone(),
+            messages.clone(),
+            images.clone(),
+            tools_json,
+            params.clone(),
+            cancel.clone(),
+        );
         let mut filter = StreamFilter::new();
         let mut raw = String::new();
         let mut stats = None;
@@ -220,7 +281,12 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             return;
         };
 
-        messages.push(ChatMessage { role: "assistant".into(), content: text, tool_calls: calls.clone(), ..Default::default() });
+        messages.push(ChatMessage {
+            role: "assistant".into(),
+            content: text,
+            tool_calls: calls.clone(),
+            ..Default::default()
+        });
         for call in &calls {
             if cancel.load(Ordering::Relaxed) || tx.is_closed() {
                 let _ = tx.send(Event::Done(totals.stats("cancelled")));
@@ -231,7 +297,12 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             let (ok, output) = match catalog::get(&call.function.name) {
                 Some(tool) => {
                     if tool.name == catalog::FIND_TOOLS {
-                        let q = call.function.arguments.get("query").and_then(Value::as_str).unwrap_or("");
+                        let q = call
+                            .function
+                            .arguments
+                            .get("query")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
                         for t in select::select(q, 8) {
                             if !active.iter().any(|a| a.name == t.name) {
                                 active.push(t);
@@ -255,9 +326,18 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             // Fit the result into what's left of the prompt window.
             let used = estimate(&messages, &definitions(&active));
             let room_chars = prompt_budget.saturating_sub(used + 300) * 3;
-            let limit = kit.policy.max_result_chars.min(room_chars / calls.len().max(1)).max(200);
+            let limit = kit
+                .policy
+                .max_result_chars
+                .min(room_chars / calls.len().max(1))
+                .max(200);
             let output = truncate(&output, limit);
-            let _ = tx.send(Event::ToolResult { id: call.id.clone(), name: call.function.name.clone(), ok, output: output.clone() });
+            let _ = tx.send(Event::ToolResult {
+                id: call.id.clone(),
+                name: call.function.name.clone(),
+                ok,
+                output: output.clone(),
+            });
             messages.push(ChatMessage::tool_result(call, output));
         }
         if estimate(&messages, &definitions(&active)) + 200 > prompt_budget {
@@ -265,7 +345,11 @@ fn run(engine: &Engine, kit: &Toolkit, turn: Turn, tx: &UnboundedSender<Event>, 
             tracing::debug!("prompt window nearly full; final round without tools");
             active.clear();
         }
-        tracing::debug!(round, secs = started.elapsed().as_secs_f32(), "tool round done");
+        tracing::debug!(
+            round,
+            secs = started.elapsed().as_secs_f32(),
+            "tool round done"
+        );
     }
 }
 
@@ -276,7 +360,11 @@ mod tests {
     #[test]
     fn query_uses_previous_message_when_short() {
         let m = |r: &str, c: &str| ChatMessage::new(r, c);
-        let msgs = vec![m("user", "what time is it in Tokyo"), m("assistant", "10:00"), m("user", "and Paris?")];
+        let msgs = vec![
+            m("user", "what time is it in Tokyo"),
+            m("assistant", "10:00"),
+            m("user", "and Paris?"),
+        ];
         assert!(selection_query(&msgs).contains("Tokyo"));
     }
 }

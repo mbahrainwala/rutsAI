@@ -2,10 +2,10 @@
 
 mod app;
 mod chat;
-mod device;
-mod images;
 mod config;
+mod device;
 mod engine;
+mod images;
 mod models;
 mod paths;
 mod runtime;
@@ -30,7 +30,11 @@ use crate::tools::Scope;
 use crate::tools::agent::ToolMode;
 
 #[derive(Parser)]
-#[command(name = "rustai", version, about = "Local AI assistant that runs open-weight LLMs on the Intel NPU")]
+#[command(
+    name = "rustai",
+    version,
+    about = "Local AI assistant that runs open-weight LLMs on the Intel NPU"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -142,7 +146,9 @@ enum PersonaCmd {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
@@ -152,10 +158,30 @@ fn main() -> Result<()> {
     match cli.cmd {
         Cmd::Setup { archive, skip_venv } => runtime::setup(&paths, archive, skip_venv),
         Cmd::Doctor => runtime::doctor(&paths),
-        Cmd::Pull { repo, force, trust_remote_code, keep_source, default, device } => {
+        Cmd::Pull {
+            repo,
+            force,
+            trust_remote_code,
+            keep_source,
+            default,
+            device,
+        } => {
             let log = |s: &str| println!("{s}");
-            let progress = Progress { log: &log, interactive: true };
-            let entry = models::pull(&paths, &repo, &PullOptions { force, trust_remote_code, keep_source, device }, progress)?;
+            let progress = Progress {
+                log: &log,
+                interactive: true,
+            };
+            let entry = models::pull(
+                &paths,
+                &repo,
+                &PullOptions {
+                    force,
+                    trust_remote_code,
+                    keep_source,
+                    device,
+                },
+                progress,
+            )?;
             println!(
                 "✓ Installed '{}' ({:.2} GB, runs on {}) at {}",
                 entry.id,
@@ -174,10 +200,16 @@ fn main() -> Result<()> {
         Cmd::List => {
             let reg = Registry::load(&paths)?;
             if reg.models.is_empty() {
-                println!("No models installed. Try: rustai pull OpenVINO/Qwen2.5-1.5B-Instruct-int4-cw-ov");
+                println!(
+                    "No models installed. Try: rustai pull OpenVINO/Qwen2.5-1.5B-Instruct-int4-cw-ov"
+                );
             }
             for m in &reg.models {
-                let star = if config.default_model.as_deref() == Some(&m.id) { "*" } else { " " };
+                let star = if config.default_model.as_deref() == Some(&m.id) {
+                    "*"
+                } else {
+                    " "
+                };
                 let kind = match (m.kind, m.moe) {
                     (device::ModelKind::Vlm, _) => "vision",
                     (_, true) => "moe",
@@ -209,7 +241,11 @@ fn main() -> Result<()> {
             for n in notes {
                 println!("! {n}");
             }
-            println!("'{}' now runs on {} (a running server switches on the model's next use)", m.id, m.device.as_str().to_uppercase());
+            println!(
+                "'{}' now runs on {} (a running server switches on the model's next use)",
+                m.id,
+                m.device.as_str().to_uppercase()
+            );
             Ok(())
         }
         Cmd::Default { id } => {
@@ -234,10 +270,16 @@ fn main() -> Result<()> {
                     );
                     config.server.api_key = Some(key);
                     config.save(&paths)?;
-                    println!("New API key saved to {}. Restart `rustai serve` to apply.", paths.config().display());
+                    println!(
+                        "New API key saved to {}. Restart `rustai serve` to apply.",
+                        paths.config().display()
+                    );
                 }
                 println!("{}", config.server.api_key.as_deref().unwrap_or_default());
-                println!("Client: rai server add <name> http://<this-host>:{} --key <key>", config.server.port);
+                println!(
+                    "Client: rai server add <name> http://<this-host>:{} --key <key>",
+                    config.server.port
+                );
             }
             Ok(())
         }
@@ -249,7 +291,9 @@ fn main() -> Result<()> {
                         println!("{:<12} {}", p.name, p.system_prompt);
                     }
                 }
-                PersonaCmd::Set { name, prompt } => store.set_persona(&name.to_lowercase(), &prompt.join(" "))?,
+                PersonaCmd::Set { name, prompt } => {
+                    store.set_persona(&name.to_lowercase(), &prompt.join(" "))?
+                }
                 PersonaCmd::Rm { name } => {
                     if !store.delete_persona(&name)? {
                         bail!("no persona '{name}'");
@@ -258,7 +302,13 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Ask { prompt, model, persona, image, no_tools } => {
+        Cmd::Ask {
+            prompt,
+            model,
+            persona,
+            image,
+            no_tools,
+        } => {
             let app = App::start(paths, config)?;
             let model = app.model(model.as_deref())?;
             let persona = persona.unwrap_or_else(|| app.config.default_persona.clone());
@@ -266,15 +316,35 @@ fn main() -> Result<()> {
             let history = vec![ChatMessage::new("user", prompt.join(" "))];
             let images = image
                 .iter()
-                .map(|p| std::fs::read(p).map_err(anyhow::Error::from).and_then(|b| images::from_bytes(&b)))
+                .map(|p| {
+                    std::fs::read(p)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|b| images::from_bytes(&b))
+                })
                 .collect::<Result<Vec<_>>>()?;
-            let tools = if no_tools { ToolMode::Off } else { app.builtin_tools(Scope::local()) };
-            let (req, _) = app.generate(&model, system.as_deref(), &history, images, app.default_params(), tools)?;
+            let tools = if no_tools {
+                ToolMode::Off
+            } else {
+                app.builtin_tools(Scope::local())
+            };
+            let (req, _) = app.generate(
+                &model,
+                system.as_deref(),
+                &history,
+                images,
+                app.default_params(),
+                tools,
+            )?;
             let (_, stats) = print_stream(req)?;
             print_stats(&stats);
             Ok(())
         }
-        Cmd::Chat { model, persona, resume, no_tools } => {
+        Cmd::Chat {
+            model,
+            persona,
+            resume,
+            no_tools,
+        } => {
             let app = App::start(paths, config)?;
             repl(&app, model, persona, resume, !no_tools)
         }
@@ -327,13 +397,30 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
                 if !at_line_start {
                     println!();
                 }
-                eprintln!("\x1b[36m⚙ {}({})\x1b[0m", c.function.name, compact_args(&c.function.arguments));
+                eprintln!(
+                    "\x1b[36m⚙ {}({})\x1b[0m",
+                    c.function.name,
+                    compact_args(&c.function.arguments)
+                );
                 at_line_start = true;
             }
             Event::ToolResult { ok, output, .. } => {
-                let first: String = output.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(110).collect();
-                let more = if output.lines().filter(|l| !l.trim().is_empty()).count() > 1 { " …" } else { "" };
-                eprintln!("\x1b[{}m  ↳ {first}{more}\x1b[0m", if ok { "2" } else { "33" });
+                let first: String = output
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .chars()
+                    .take(110)
+                    .collect();
+                let more = if output.lines().filter(|l| !l.trim().is_empty()).count() > 1 {
+                    " …"
+                } else {
+                    ""
+                };
+                eprintln!(
+                    "\x1b[{}m  ↳ {first}{more}\x1b[0m",
+                    if ok { "2" } else { "33" }
+                );
             }
             Event::ClientToolCalls(_) => {}
             Event::Done(s) => {
@@ -364,7 +451,11 @@ fn compact_args(v: &serde_json::Value) -> String {
             .join(", "),
         None => v.to_string(),
     };
-    if s.chars().count() > 120 { format!("{}…", s.chars().take(120).collect::<String>()) } else { s }
+    if s.chars().count() > 120 {
+        format!("{}…", s.chars().take(120).collect::<String>())
+    } else {
+        s
+    }
 }
 
 fn print_stats(s: &GenStats) {
@@ -374,7 +465,11 @@ fn print_stats(s: &GenStats) {
         s.output_tokens,
         s.tokens_per_sec,
         s.ttft_ms / 1000.0,
-        if s.finish_reason == "cancelled" { " · stopped" } else { "" }
+        if s.finish_reason == "cancelled" {
+            " · stopped"
+        } else {
+            ""
+        }
     );
 }
 
@@ -388,9 +483,18 @@ const HELP: &str = "Commands:
   /tools [on|off]      let the model call built-in tools (math, web, files…)
   /exit                quit          (Ctrl-C stops a running answer)";
 
-fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Option<String>, mut use_tools: bool) -> Result<()> {
+fn repl(
+    app: &App,
+    model: Option<String>,
+    persona: Option<String>,
+    resume: Option<String>,
+    mut use_tools: bool,
+) -> Result<()> {
     let mut conv: Conversation = match resume {
-        Some(id) => app.store.conversation(&id)?.ok_or_else(|| anyhow::anyhow!("no conversation '{id}'"))?,
+        Some(id) => app
+            .store
+            .conversation(&id)?
+            .ok_or_else(|| anyhow::anyhow!("no conversation '{id}'"))?,
         None => {
             let model = app.model(model.as_deref())?;
             let persona = persona.unwrap_or_else(|| app.config.default_persona.clone());
@@ -400,7 +504,10 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
             app.store.create_conversation(&model.id, &persona)?
         }
     };
-    println!("rustAI · model {} · persona {} · on NPU   (/help for commands)", conv.model, conv.persona);
+    println!(
+        "rustAI · model {} · persona {} · on NPU   (/help for commands)",
+        conv.model, conv.persona
+    );
     for m in app.store.messages(&conv.id)? {
         println!("\x1b[1m{}>\x1b[0m {}", m.role, m.content);
     }
@@ -409,7 +516,9 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
     loop {
         let line = match rl.readline("\x1b[1;34myou>\x1b[0m ") {
             Ok(l) => l,
-            Err(rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof) => break,
+            Err(
+                rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof,
+            ) => break,
             Err(e) => return Err(e.into()),
         };
         let input = line.trim();
@@ -420,7 +529,10 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
 
         let mut regen = false;
         if let Some(cmd) = input.strip_prefix('/') {
-            let (name, arg) = cmd.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((cmd, ""));
+            let (name, arg) = cmd
+                .split_once(' ')
+                .map(|(a, b)| (a, b.trim()))
+                .unwrap_or((cmd, ""));
             match name {
                 "exit" | "quit" | "q" => break,
                 "help" | "?" => println!("{HELP}"),
@@ -430,7 +542,13 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
                 }
                 "history" => {
                     for c in app.store.conversations(20)? {
-                        println!("  {}  {:<40}  {}  {}", &c.id[..8], c.title, c.model, &c.updated[..16]);
+                        println!(
+                            "  {}  {:<40}  {}  {}",
+                            &c.id[..8],
+                            c.title,
+                            c.model,
+                            &c.updated[..16]
+                        );
                     }
                 }
                 "resume" if !arg.is_empty() => match app.store.conversation(arg)? {
@@ -451,7 +569,8 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
                 }
                 "persona" => {
                     if app.store.persona(arg)?.is_some() {
-                        app.store.update_conversation(&conv.id, None, None, Some(arg))?;
+                        app.store
+                            .update_conversation(&conv.id, None, None, Some(arg))?;
                         conv.persona = arg.to_string();
                         println!("Persona: {arg}");
                     } else {
@@ -466,7 +585,8 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
                 }
                 "model" => match app.model(Some(arg)) {
                     Ok(m) => {
-                        app.store.update_conversation(&conv.id, None, Some(&m.id), None)?;
+                        app.store
+                            .update_conversation(&conv.id, None, Some(&m.id), None)?;
                         conv.model = m.id.clone();
                         println!("Model: {}", m.id);
                     }
@@ -489,15 +609,18 @@ fn repl(app: &App, model: Option<String>, persona: Option<String>, resume: Optio
         }
 
         let scope = use_tools.then(Scope::local);
-        let (req, dropped) = match app.conversation_turn(&conv, if regen { None } else { Some(input) }, scope) {
-            Ok(r) => r,
-            Err(e) => {
-                println!("\x1b[31m{e:#}\x1b[0m");
-                continue;
-            }
-        };
+        let (req, dropped) =
+            match app.conversation_turn(&conv, if regen { None } else { Some(input) }, scope) {
+                Ok(r) => r,
+                Err(e) => {
+                    println!("\x1b[31m{e:#}\x1b[0m");
+                    continue;
+                }
+            };
         if dropped > 0 {
-            eprintln!("\x1b[2m({dropped} older messages left out to fit the NPU prompt window)\x1b[0m");
+            eprintln!(
+                "\x1b[2m({dropped} older messages left out to fit the NPU prompt window)\x1b[0m"
+            );
         }
         print!("\x1b[1;32mrustai>\x1b[0m ");
         std::io::stdout().flush().ok();

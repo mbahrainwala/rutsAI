@@ -57,7 +57,10 @@ impl App {
         let npu_info = crate::runtime::npu_description(&api);
         let store = Store::open(&paths.db())?;
         let engine = Engine::start(Arc::new(api), opts);
-        let tools = Arc::new(Toolkit::new(Policy::from_config(&config.tools, &paths.home), paths.home.clone()));
+        let tools = Arc::new(Toolkit::new(
+            Policy::from_config(&config.tools, &paths.home),
+            paths.home.clone(),
+        ));
         Ok(Self {
             tools,
             paths,
@@ -72,7 +75,10 @@ impl App {
     }
 
     pub fn default_model_id(&self) -> Option<String> {
-        self.default_model.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.default_model
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Change the default model and persist it.
@@ -80,7 +86,10 @@ impl App {
         let mut cfg = Config::load(&self.paths)?;
         cfg.default_model = id.clone();
         cfg.save(&self.paths)?;
-        *self.default_model.write().unwrap_or_else(|e| e.into_inner()) = id;
+        *self
+            .default_model
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = id;
         Ok(())
     }
 
@@ -100,7 +109,10 @@ impl App {
     }
 
     pub fn model(&self, requested: Option<&str>) -> Result<ModelEntry> {
-        Ok(self.registry()?.resolve(requested, self.default_model_id().as_deref())?.clone())
+        Ok(self
+            .registry()?
+            .resolve(requested, self.default_model_id().as_deref())?
+            .clone())
     }
 
     pub fn default_params(&self) -> GenParams {
@@ -118,7 +130,11 @@ impl App {
 
     /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config).
     pub fn builtin_tools(&self, scope: Scope) -> ToolMode {
-        if self.tools.policy.enabled { ToolMode::Builtin(scope) } else { ToolMode::Off }
+        if self.tools.policy.enabled {
+            ToolMode::Builtin(scope)
+        } else {
+            ToolMode::Off
+        }
     }
 
     /// Fit `history` into the model's prompt window and start the reply on its device, running
@@ -134,7 +150,10 @@ impl App {
         tools: ToolMode,
     ) -> Result<(Request, usize)> {
         if !images.is_empty() && model.kind != crate::device::ModelKind::Vlm {
-            bail!("model '{}' is text-only; pick a vision-language model to send images", model.id);
+            bail!(
+                "model '{}' is text-only; pick a vision-language model to send images",
+                model.id
+            );
         }
         let budget = self.max_prompt_tokens(model.device);
         // Room for tool definitions (sent with every round) and the first tool results.
@@ -160,12 +179,24 @@ impl App {
             device: model.device,
             ov_device: self.devices.resolve(model.device)?,
         };
-        let turn = Turn { target, messages, images, params, mode: tools, prompt_budget: budget };
+        let turn = Turn {
+            target,
+            messages,
+            images,
+            params,
+            mode: tools,
+            prompt_budget: budget,
+        };
         Ok((agent::start(&self.engine, &self.tools, turn), dropped))
     }
 
     /// Move a model to another device (unloading it first if it is resident).
-    pub fn set_model_device(&self, id: &str, device: Device, force: bool) -> Result<(ModelEntry, Vec<String>)> {
+    pub fn set_model_device(
+        &self,
+        id: &str,
+        device: Device,
+        force: bool,
+    ) -> Result<(ModelEntry, Vec<String>)> {
         self.devices.resolve(device)?;
         let entry = self.model(Some(id))?;
         self.engine.unload(Some(&entry.id));
@@ -174,29 +205,66 @@ impl App {
 
     /// Store `user_text` (unless regenerating) and start the assistant's reply for a conversation.
     /// `scope` says which of this machine's files the request's tools may use (None: no tools).
-    pub fn conversation_turn(&self, conv: &Conversation, user_text: Option<&str>, scope: Option<Scope>) -> Result<(Request, usize)> {
+    pub fn conversation_turn(
+        &self,
+        conv: &Conversation,
+        user_text: Option<&str>,
+        scope: Option<Scope>,
+    ) -> Result<(Request, usize)> {
         if let Some(text) = user_text {
-            self.store.add_message(&conv.id, &ChatMessage::new("user", text), None)?;
+            self.store
+                .add_message(&conv.id, &ChatMessage::new("user", text), None)?;
         } else {
             self.store.pop_assistant(&conv.id)?;
         }
         let model = self.model(Some(&conv.model))?;
         let system = self.store.persona(&conv.persona)?.map(|p| p.system_prompt);
-        let history: Vec<ChatMessage> =
-            self.store.messages(&conv.id)?.into_iter().map(|m| ChatMessage::new(&m.role, m.content)).collect();
-        self.generate(&model, system.as_deref(), &history, Vec::new(), self.default_params(), scope.map(|s| self.builtin_tools(s)).unwrap_or(ToolMode::Off))
+        let history: Vec<ChatMessage> = self
+            .store
+            .messages(&conv.id)?
+            .into_iter()
+            .map(|m| ChatMessage::new(&m.role, m.content))
+            .collect();
+        self.generate(
+            &model,
+            system.as_deref(),
+            &history,
+            Vec::new(),
+            self.default_params(),
+            scope
+                .map(|s| self.builtin_tools(s))
+                .unwrap_or(ToolMode::Off),
+        )
     }
 
     /// Persist the assistant reply and give the conversation a title after its first exchange.
-    pub fn finish_turn(&self, conv: &Conversation, reply: &str, stats: Option<&GenStats>) -> Result<()> {
+    pub fn finish_turn(
+        &self,
+        conv: &Conversation,
+        reply: &str,
+        stats: Option<&GenStats>,
+    ) -> Result<()> {
         if reply.trim().is_empty() {
             return Ok(());
         }
-        self.store.add_message(&conv.id, &ChatMessage::new("assistant", reply), stats.map(|s| s.tokens_per_sec))?;
+        self.store.add_message(
+            &conv.id,
+            &ChatMessage::new("assistant", reply),
+            stats.map(|s| s.tokens_per_sec),
+        )?;
         if conv.title == "New conversation"
-            && let Some(first) = self.store.messages(&conv.id)?.into_iter().find(|m| m.role == "user")
+            && let Some(first) = self
+                .store
+                .messages(&conv.id)?
+                .into_iter()
+                .find(|m| m.role == "user")
         {
-            self.store.update_conversation(&conv.id, Some(&session::title_from(&first.content)), None, None)?;
+            self.store.update_conversation(
+                &conv.id,
+                Some(&session::title_from(&first.content)),
+                None,
+                None,
+            )?;
         }
         Ok(())
     }

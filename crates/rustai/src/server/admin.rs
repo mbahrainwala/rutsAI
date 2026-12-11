@@ -88,17 +88,22 @@ async fn pull(
     Json(b): Json<PullBody>,
 ) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
     let device = match b.device.as_deref().filter(|d| !d.is_empty()) {
-        Some(d) => Some(Device::parse(d).ok_or_else(|| ApiError::bad_request(format!("unknown device '{d}' (npu, cpu, igpu)")))?),
+        Some(d) => Some(Device::parse(d).ok_or_else(|| {
+            ApiError::bad_request(format!("unknown device '{d}' (npu, cpu, igpu)"))
+        })?),
         None => None,
     };
     if let Some(d) = device {
-        app.devices.resolve(d).map_err(|e| ApiError::bad_request(e.to_string()))?;
+        app.devices
+            .resolve(d)
+            .map_err(|e| ApiError::bad_request(e.to_string()))?;
     }
-    let guard = app
-        .pull_lock
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| ApiError(StatusCode::CONFLICT, "another model pull is already running on this server".into()))?;
+    let guard = app.pull_lock.clone().try_lock_owned().map_err(|_| {
+        ApiError(
+            StatusCode::CONFLICT,
+            "another model pull is already running on this server".into(),
+        )
+    })?;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
     tokio::task::spawn_blocking(move || {
         let _guard = guard;
@@ -106,8 +111,22 @@ async fn pull(
         let log = move |s: &str| {
             let _ = log_tx.send(json!({"type": "log", "text": s}));
         };
-        let opts = PullOptions { force: b.force, trust_remote_code: b.trust_remote_code, keep_source: b.keep_source, device };
-        let result = models::pull(&app.paths, &b.repo, &opts, Progress { log: &log, interactive: false }).and_then(|entry| {
+        let opts = PullOptions {
+            force: b.force,
+            trust_remote_code: b.trust_remote_code,
+            keep_source: b.keep_source,
+            device,
+        };
+        let result = models::pull(
+            &app.paths,
+            &b.repo,
+            &opts,
+            Progress {
+                log: &log,
+                interactive: false,
+            },
+        )
+        .and_then(|entry| {
             if b.default || app.default_model_id().is_none() {
                 app.set_default_model(Some(entry.id.clone()))?;
             }
@@ -118,7 +137,8 @@ async fn pull(
             Err(e) => json!({"type": "error", "text": format!("{e:#}")}),
         });
     });
-    let stream = UnboundedReceiverStream::new(rx).map(|v| Ok(SseEvent::default().data(v.to_string())));
+    let stream =
+        UnboundedReceiverStream::new(rx).map(|v| Ok(SseEvent::default().data(v.to_string())));
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
@@ -129,14 +149,23 @@ struct DeviceBody {
     force: bool,
 }
 
-async fn set_device(State(app): State<App>, Path(id): Path<String>, Json(b): Json<DeviceBody>) -> Result<Json<Value>, ApiError> {
-    let device = Device::parse(&b.device).ok_or_else(|| ApiError::bad_request(format!("unknown device '{}' (npu, cpu, igpu)", b.device)))?;
-    app.model(Some(&id)).map_err(|e| ApiError::not_found(e.to_string()))?;
+async fn set_device(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(b): Json<DeviceBody>,
+) -> Result<Json<Value>, ApiError> {
+    let device = Device::parse(&b.device).ok_or_else(|| {
+        ApiError::bad_request(format!("unknown device '{}' (npu, cpu, igpu)", b.device))
+    })?;
+    app.model(Some(&id))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
     let res = tokio::task::spawn_blocking(move || app.set_model_device(&id, device, b.force))
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
     let (m, notes) = res.map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
-    Ok(Json(json!({"id": m.id, "device": m.device, "notes": notes})))
+    Ok(Json(
+        json!({"id": m.id, "device": m.device, "notes": notes}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -144,14 +173,20 @@ struct DefaultBody {
     id: String,
 }
 
-async fn set_default(State(app): State<App>, Json(b): Json<DefaultBody>) -> Result<Json<Value>, ApiError> {
-    let m = app.model(Some(&b.id)).map_err(|e| ApiError::not_found(e.to_string()))?;
+async fn set_default(
+    State(app): State<App>,
+    Json(b): Json<DefaultBody>,
+) -> Result<Json<Value>, ApiError> {
+    let m = app
+        .model(Some(&b.id))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
     app.set_default_model(Some(m.id.clone()))?;
     Ok(Json(json!({"default_model": m.id})))
 }
 
 async fn remove(State(app): State<App>, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
-    app.model(Some(&id)).map_err(|e| ApiError::not_found(e.to_string()))?;
+    app.model(Some(&id))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
     // Unloading waits for any running generation; keep that off the async executor.
     let removed = tokio::task::spawn_blocking(move || app.remove_model(&id))
         .await

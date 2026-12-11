@@ -37,26 +37,192 @@ struct Planet {
 }
 
 const PLANETS: &[Planet] = &[
-    Planet { name: "Mercury", mass: 3.301e23, earth_masses: 0.0553, radius_km: 2439.7, au: 0.387, period_years: 0.2408, rotation_hours: 1407.6, moons: 0, gravity: 3.7, temperature: "-173 to 427 °C", atmosphere: "Virtually none (trace O₂, Na, H₂, He, K)", class: "Terrestrial" },
-    Planet { name: "Venus", mass: 4.867e24, earth_masses: 0.815, radius_km: 6051.8, au: 0.723, period_years: 0.6152, rotation_hours: -5832.5, moons: 0, gravity: 8.87, temperature: "462 °C (average)", atmosphere: "96.5% CO₂, 3.5% N₂ (thick, dense)", class: "Terrestrial" },
-    Planet { name: "Earth", mass: 5.972e24, earth_masses: 1.0, radius_km: 6371.0, au: 1.0, period_years: 1.0, rotation_hours: 23.93, moons: 1, gravity: 9.81, temperature: "-89 to 57 °C", atmosphere: "78% N₂, 21% O₂, 0.9% Ar, 0.04% CO₂", class: "Terrestrial" },
-    Planet { name: "Mars", mass: 6.417e23, earth_masses: 0.107, radius_km: 3389.5, au: 1.524, period_years: 1.881, rotation_hours: 24.62, moons: 2, gravity: 3.72, temperature: "-140 to 20 °C", atmosphere: "95.3% CO₂, 2.7% N₂, 1.6% Ar", class: "Terrestrial" },
-    Planet { name: "Jupiter", mass: 1.898e27, earth_masses: 317.8, radius_km: 69911.0, au: 5.203, period_years: 11.86, rotation_hours: 9.93, moons: 97, gravity: 24.79, temperature: "-108 °C (cloud tops)", atmosphere: "89.8% H₂, 10.2% He (traces CH₄, NH₃, H₂O)", class: "Gas giant" },
-    Planet { name: "Saturn", mass: 5.683e26, earth_masses: 95.16, radius_km: 58232.0, au: 9.537, period_years: 29.46, rotation_hours: 10.66, moons: 274, gravity: 10.44, temperature: "-139 °C (cloud tops)", atmosphere: "96.3% H₂, 3.25% He (traces CH₄, NH₃)", class: "Gas giant" },
-    Planet { name: "Uranus", mass: 8.681e25, earth_masses: 14.54, radius_km: 25362.0, au: 19.19, period_years: 84.01, rotation_hours: -17.24, moons: 28, gravity: 8.87, temperature: "-197 °C (cloud tops)", atmosphere: "82.5% H₂, 15.2% He, 2.3% CH₄", class: "Ice giant" },
-    Planet { name: "Neptune", mass: 1.024e26, earth_masses: 17.15, radius_km: 24622.0, au: 30.07, period_years: 164.8, rotation_hours: 16.11, moons: 16, gravity: 11.15, temperature: "-201 °C (cloud tops)", atmosphere: "80% H₂, 19% He, 1.5% CH₄", class: "Ice giant" },
-    Planet { name: "Pluto", mass: 1.303e22, earth_masses: 0.00218, radius_km: 1188.3, au: 39.48, period_years: 247.9, rotation_hours: -153.29, moons: 5, gravity: 0.62, temperature: "-233 to -223 °C", atmosphere: "Thin N₂, CH₄, CO (~1 Pa)", class: "Dwarf planet" },
+    Planet {
+        name: "Mercury",
+        mass: 3.301e23,
+        earth_masses: 0.0553,
+        radius_km: 2439.7,
+        au: 0.387,
+        period_years: 0.2408,
+        rotation_hours: 1407.6,
+        moons: 0,
+        gravity: 3.7,
+        temperature: "-173 to 427 °C",
+        atmosphere: "Virtually none (trace O₂, Na, H₂, He, K)",
+        class: "Terrestrial",
+    },
+    Planet {
+        name: "Venus",
+        mass: 4.867e24,
+        earth_masses: 0.815,
+        radius_km: 6051.8,
+        au: 0.723,
+        period_years: 0.6152,
+        rotation_hours: -5832.5,
+        moons: 0,
+        gravity: 8.87,
+        temperature: "462 °C (average)",
+        atmosphere: "96.5% CO₂, 3.5% N₂ (thick, dense)",
+        class: "Terrestrial",
+    },
+    Planet {
+        name: "Earth",
+        mass: 5.972e24,
+        earth_masses: 1.0,
+        radius_km: 6371.0,
+        au: 1.0,
+        period_years: 1.0,
+        rotation_hours: 23.93,
+        moons: 1,
+        gravity: 9.81,
+        temperature: "-89 to 57 °C",
+        atmosphere: "78% N₂, 21% O₂, 0.9% Ar, 0.04% CO₂",
+        class: "Terrestrial",
+    },
+    Planet {
+        name: "Mars",
+        mass: 6.417e23,
+        earth_masses: 0.107,
+        radius_km: 3389.5,
+        au: 1.524,
+        period_years: 1.881,
+        rotation_hours: 24.62,
+        moons: 2,
+        gravity: 3.72,
+        temperature: "-140 to 20 °C",
+        atmosphere: "95.3% CO₂, 2.7% N₂, 1.6% Ar",
+        class: "Terrestrial",
+    },
+    Planet {
+        name: "Jupiter",
+        mass: 1.898e27,
+        earth_masses: 317.8,
+        radius_km: 69911.0,
+        au: 5.203,
+        period_years: 11.86,
+        rotation_hours: 9.93,
+        moons: 97,
+        gravity: 24.79,
+        temperature: "-108 °C (cloud tops)",
+        atmosphere: "89.8% H₂, 10.2% He (traces CH₄, NH₃, H₂O)",
+        class: "Gas giant",
+    },
+    Planet {
+        name: "Saturn",
+        mass: 5.683e26,
+        earth_masses: 95.16,
+        radius_km: 58232.0,
+        au: 9.537,
+        period_years: 29.46,
+        rotation_hours: 10.66,
+        moons: 274,
+        gravity: 10.44,
+        temperature: "-139 °C (cloud tops)",
+        atmosphere: "96.3% H₂, 3.25% He (traces CH₄, NH₃)",
+        class: "Gas giant",
+    },
+    Planet {
+        name: "Uranus",
+        mass: 8.681e25,
+        earth_masses: 14.54,
+        radius_km: 25362.0,
+        au: 19.19,
+        period_years: 84.01,
+        rotation_hours: -17.24,
+        moons: 28,
+        gravity: 8.87,
+        temperature: "-197 °C (cloud tops)",
+        atmosphere: "82.5% H₂, 15.2% He, 2.3% CH₄",
+        class: "Ice giant",
+    },
+    Planet {
+        name: "Neptune",
+        mass: 1.024e26,
+        earth_masses: 17.15,
+        radius_km: 24622.0,
+        au: 30.07,
+        period_years: 164.8,
+        rotation_hours: 16.11,
+        moons: 16,
+        gravity: 11.15,
+        temperature: "-201 °C (cloud tops)",
+        atmosphere: "80% H₂, 19% He, 1.5% CH₄",
+        class: "Ice giant",
+    },
+    Planet {
+        name: "Pluto",
+        mass: 1.303e22,
+        earth_masses: 0.00218,
+        radius_km: 1188.3,
+        au: 39.48,
+        period_years: 247.9,
+        rotation_hours: -153.29,
+        moons: 5,
+        gravity: 0.62,
+        temperature: "-233 to -223 °C",
+        atmosphere: "Thin N₂, CH₄, CO (~1 Pa)",
+        class: "Dwarf planet",
+    },
 ];
 
 /// class, temperature K, colour, luminosity L☉, mass M☉, examples
 const SPECTRAL: &[(&str, &str, &str, &str, &str, &str)] = &[
-    ("O", "30,000 – 50,000+", "Blue", ">30,000", "16 – 150+", "10 Lacertae, Zeta Ophiuchi"),
-    ("B", "10,000 – 30,000", "Blue-white", "25 – 30,000", "2.1 – 16", "Rigel, Spica, Regulus"),
-    ("A", "7,500 – 10,000", "White", "5 – 25", "1.4 – 2.1", "Sirius, Vega, Altair"),
-    ("F", "6,000 – 7,500", "Yellow-white", "1.5 – 5", "1.04 – 1.4", "Canopus, Procyon, Polaris"),
-    ("G", "5,200 – 6,000", "Yellow", "0.6 – 1.5", "0.8 – 1.04", "Sun, Alpha Centauri A, Capella"),
-    ("K", "3,700 – 5,200", "Orange", "0.08 – 0.6", "0.45 – 0.8", "Arcturus, Aldebaran, Alpha Centauri B"),
-    ("M", "2,400 – 3,700", "Red", "<0.08 (main sequence)", "0.08 – 0.45", "Betelgeuse, Proxima Centauri, Barnard's Star"),
+    (
+        "O",
+        "30,000 – 50,000+",
+        "Blue",
+        ">30,000",
+        "16 – 150+",
+        "10 Lacertae, Zeta Ophiuchi",
+    ),
+    (
+        "B",
+        "10,000 – 30,000",
+        "Blue-white",
+        "25 – 30,000",
+        "2.1 – 16",
+        "Rigel, Spica, Regulus",
+    ),
+    (
+        "A",
+        "7,500 – 10,000",
+        "White",
+        "5 – 25",
+        "1.4 – 2.1",
+        "Sirius, Vega, Altair",
+    ),
+    (
+        "F",
+        "6,000 – 7,500",
+        "Yellow-white",
+        "1.5 – 5",
+        "1.04 – 1.4",
+        "Canopus, Procyon, Polaris",
+    ),
+    (
+        "G",
+        "5,200 – 6,000",
+        "Yellow",
+        "0.6 – 1.5",
+        "0.8 – 1.04",
+        "Sun, Alpha Centauri A, Capella",
+    ),
+    (
+        "K",
+        "3,700 – 5,200",
+        "Orange",
+        "0.08 – 0.6",
+        "0.45 – 0.8",
+        "Arcturus, Aldebaran, Alpha Centauri B",
+    ),
+    (
+        "M",
+        "2,400 – 3,700",
+        "Red",
+        "<0.08 (main sequence)",
+        "0.08 – 0.45",
+        "Betelgeuse, Proxima Centauri, Barnard's Star",
+    ),
 ];
 
 pub fn tools() -> Vec<Tool> {
@@ -66,7 +232,11 @@ pub fn tools() -> Vec<Tool> {
             group: "astronomy",
             description: "Solar-system planet data (8 planets + Pluto): mass, radius, distance from Sun, orbital/rotation period, moons, gravity, temperature, atmosphere.",
             keywords: "planet solar system mercury venus earth mars jupiter saturn uranus neptune pluto moons gravity orbit distance sun",
-            params: vec![req("planet", Ty::Str, "planet name, or 'all' for a comparison table")],
+            params: vec![req(
+                "planet",
+                Ty::Str,
+                "planet name, or 'all' for a comparison table",
+            )],
             access: Access::Pure,
             run: planet_info,
         },
@@ -77,8 +247,18 @@ pub fn tools() -> Vec<Tool> {
                           apparent_magnitude (absolute_magnitude=, distance_parsec=), distance (parallax_arcsec=), spectral_class (type=O..M or all).",
             keywords: "star stellar luminosity magnitude absolute apparent parallax parsec light-year spectral class temperature",
             params: vec![
-                req("calculation", Ty::Str, "which calculation").one_of(&["luminosity", "absolute_magnitude", "apparent_magnitude", "distance", "spectral_class"]),
-                opt("params", Ty::Str, "key=value pairs, e.g. 'radius_solar=1.2, temperature_k=6000'"),
+                req("calculation", Ty::Str, "which calculation").one_of(&[
+                    "luminosity",
+                    "absolute_magnitude",
+                    "apparent_magnitude",
+                    "distance",
+                    "spectral_class",
+                ]),
+                opt(
+                    "params",
+                    Ty::Str,
+                    "key=value pairs, e.g. 'radius_solar=1.2, temperature_k=6000'",
+                ),
             ],
             access: Access::Pure,
             run: star,
@@ -90,7 +270,13 @@ pub fn tools() -> Vec<Tool> {
                           hohmann_transfer (r1_m=, r2_m=, central_mass_kg=), gravitational_force (m1_kg=, m2_kg=, distance_m=). Body names like mass=earth work.",
             keywords: "orbit orbital velocity escape velocity period kepler hohmann transfer delta-v satellite gravitational force",
             params: vec![
-                req("calculation", Ty::Str, "which calculation").one_of(&["orbital_velocity", "escape_velocity", "orbital_period", "hohmann_transfer", "gravitational_force"]),
+                req("calculation", Ty::Str, "which calculation").one_of(&[
+                    "orbital_velocity",
+                    "escape_velocity",
+                    "orbital_period",
+                    "hohmann_transfer",
+                    "gravitational_force",
+                ]),
                 req("params", Ty::Str, "key=value pairs in SI units"),
             ],
             access: Access::Pure,
@@ -105,7 +291,12 @@ pub fn tools() -> Vec<Tool> {
             keywords: "celestial coordinates right ascension declination altitude azimuth hour angle sidereal time angular separation equatorial horizontal sky",
             params: vec![
                 req("conversion", Ty::Str, "which conversion").one_of(&[
-                    "ra_format", "dec_format", "equatorial_to_horizontal", "horizontal_to_equatorial", "angular_separation", "sidereal_time",
+                    "ra_format",
+                    "dec_format",
+                    "equatorial_to_horizontal",
+                    "horizontal_to_equatorial",
+                    "angular_separation",
+                    "sidereal_time",
                 ]),
                 req("params", Ty::Str, "key=value pairs"),
             ],
@@ -127,13 +318,25 @@ pub fn tools() -> Vec<Tool> {
 fn planet_info(_: &Ctx, a: &Args) -> Result<String> {
     let q = a.str("planet")?.trim().to_lowercase();
     if q == "all" || q == "planets" {
-        let mut s = heading("Solar System") + &format!("{:<8} {:>10} {:>9} {:>8} {:>9} {:>6} {:>7}\n", "Planet", "Mass (M⊕)", "Radius km", "AU", "Year (y)", "Moons", "g m/s²");
+        let mut s = heading("Solar System")
+            + &format!(
+                "{:<8} {:>10} {:>9} {:>8} {:>9} {:>6} {:>7}\n",
+                "Planet", "Mass (M⊕)", "Radius km", "AU", "Year (y)", "Moons", "g m/s²"
+            );
         for p in PLANETS {
-            s += &format!("{:<8} {:>10} {:>9} {:>8} {:>9} {:>6} {:>7}\n", p.name, p.earth_masses, p.radius_km, p.au, p.period_years, p.moons, p.gravity);
+            s += &format!(
+                "{:<8} {:>10} {:>9} {:>8} {:>9} {:>6} {:>7}\n",
+                p.name, p.earth_masses, p.radius_km, p.au, p.period_years, p.moons, p.gravity
+            );
         }
         return Ok(s.trim_end().to_string());
     }
-    let p = PLANETS.iter().find(|p| p.name.to_lowercase() == q).ok_or_else(|| anyhow!("unknown planet '{q}'; available: Mercury … Neptune, Pluto, or 'all'"))?;
+    let p = PLANETS
+        .iter()
+        .find(|p| p.name.to_lowercase() == q)
+        .ok_or_else(|| {
+            anyhow!("unknown planet '{q}'; available: Mercury … Neptune, Pluto, or 'all'")
+        })?;
     Ok(format!(
         "{}  Mass:              {} kg ({} Earth masses)\n  Radius:            {} km\n  Distance from Sun: {} AU ({} km)\n  Orbital period:    {} years\n  \
          Rotation period:   {} hours{}\n  Known moons:       {} (as of 2025)\n  Surface gravity:   {} m/s²\n  Temperature:       {}\n  Atmosphere:        {}",
@@ -145,7 +348,11 @@ fn planet_info(_: &Ctx, a: &Args) -> Result<String> {
         sci(p.au * 1.495_978_707e8),
         p.period_years,
         p.rotation_hours,
-        if p.rotation_hours < 0.0 { " (retrograde)" } else { "" },
+        if p.rotation_hours < 0.0 {
+            " (retrograde)"
+        } else {
+            ""
+        },
         p.moons,
         p.gravity,
         p.temperature,
@@ -181,10 +388,20 @@ fn star(_: &Ctx, a: &Args) -> Result<String> {
             let dm = 5.0 * (d / 10.0).log10();
             if calc == "absolute_magnitude" {
                 let m = kv.need_any(&["apparent_magnitude", "m"])?;
-                format!("{}Formula: M = m − 5·log₁₀(d/10)\n\nInputs:\n  m = {m}\n  d = {d} pc ({:.2} ly)\n\nResult:\n  M = {:.4}", heading("Absolute Magnitude"), d * PC_LY, m - dm)
+                format!(
+                    "{}Formula: M = m − 5·log₁₀(d/10)\n\nInputs:\n  m = {m}\n  d = {d} pc ({:.2} ly)\n\nResult:\n  M = {:.4}",
+                    heading("Absolute Magnitude"),
+                    d * PC_LY,
+                    m - dm
+                )
             } else {
                 let m = kv.need_any(&["absolute_magnitude", "M"])?;
-                format!("{}Formula: m = M + 5·log₁₀(d/10)\n\nInputs:\n  M = {m}\n  d = {d} pc ({:.2} ly)\n\nResult:\n  m = {:.4}", heading("Apparent Magnitude"), d * PC_LY, m + dm)
+                format!(
+                    "{}Formula: m = M + 5·log₁₀(d/10)\n\nInputs:\n  M = {m}\n  d = {d} pc ({:.2} ly)\n\nResult:\n  m = {:.4}",
+                    heading("Apparent Magnitude"),
+                    d * PC_LY,
+                    m + dm
+                )
             }
         }
         "distance" => {
@@ -206,10 +423,18 @@ fn star(_: &Ctx, a: &Args) -> Result<String> {
             )
         }
         "spectral_class" => {
-            let t = kv.text_any(&["type", "class"]).unwrap_or(raw.trim()).trim().to_uppercase();
+            let t = kv
+                .text_any(&["type", "class"])
+                .unwrap_or(raw.trim())
+                .trim()
+                .to_uppercase();
             let t = if t.is_empty() { "ALL".to_string() } else { t };
             if t == "ALL" {
-                let mut s = heading("Stellar Spectral Classes") + &format!("{:<6} {:<18} {:<13} {:<22} {:<12}\n", "Class", "Temperature (K)", "Colour", "Luminosity (L☉)", "Mass (M☉)");
+                let mut s = heading("Stellar Spectral Classes")
+                    + &format!(
+                        "{:<6} {:<18} {:<13} {:<22} {:<12}\n",
+                        "Class", "Temperature (K)", "Colour", "Luminosity (L☉)", "Mass (M☉)"
+                    );
                 for (c, temp, col, l, m, _) in SPECTRAL {
                     s += &format!("{c:<6} {temp:<18} {col:<13} {l:<22} {m:<12}\n");
                 }
@@ -220,11 +445,19 @@ fn star(_: &Ctx, a: &Args) -> Result<String> {
                 s.trim_end().to_string()
             } else {
                 let first = t.chars().next().map(|c| c.to_string()).unwrap_or_default();
-                let (c, temp, col, l, m, ex) = SPECTRAL.iter().find(|x| x.0 == first).ok_or_else(|| anyhow!("unknown spectral class '{t}'; use O, B, A, F, G, K, M or all"))?;
-                format!("{}Temperature: {temp} K\nColour:      {col}\nLuminosity:  {l} L☉\nMass:        {m} M☉\nExamples:    {ex}", heading(&format!("Spectral Class {c}")))
+                let (c, temp, col, l, m, ex) =
+                    SPECTRAL.iter().find(|x| x.0 == first).ok_or_else(|| {
+                        anyhow!("unknown spectral class '{t}'; use O, B, A, F, G, K, M or all")
+                    })?;
+                format!(
+                    "{}Temperature: {temp} K\nColour:      {col}\nLuminosity:  {l} L☉\nMass:        {m} M☉\nExamples:    {ex}",
+                    heading(&format!("Spectral Class {c}"))
+                )
             }
         }
-        _ => bail!("unknown calculation; use luminosity, absolute_magnitude, apparent_magnitude, distance, spectral_class"),
+        _ => bail!(
+            "unknown calculation; use luminosity, absolute_magnitude, apparent_magnitude, distance, spectral_class"
+        ),
     })
 }
 
@@ -233,14 +466,22 @@ fn body_mass(kv: &KeyValues, keys: &[&str]) -> Result<f64> {
     if let Some(x) = kv.any(keys) {
         return Ok(x);
     }
-    let name = kv.text_any(keys).ok_or_else(|| anyhow!("missing value '{}'", keys[0]))?.trim().to_lowercase();
+    let name = kv
+        .text_any(keys)
+        .ok_or_else(|| anyhow!("missing value '{}'", keys[0]))?
+        .trim()
+        .to_lowercase();
     if name == "sun" {
         return Ok(1.988_92e30);
     }
     if name == "moon" {
         return Ok(7.342e22);
     }
-    PLANETS.iter().find(|p| p.name.to_lowercase() == name).map(|p| p.mass).ok_or_else(|| anyhow!("'{}' is not a number or a known body", name))
+    PLANETS
+        .iter()
+        .find(|p| p.name.to_lowercase() == name)
+        .map(|p| p.mass)
+        .ok_or_else(|| anyhow!("'{}' is not a number or a known body", name))
 }
 
 fn kmps(v: f64) -> String {
@@ -257,8 +498,18 @@ fn orbital(_: &Ctx, a: &Args) -> Result<String> {
             if r <= 0.0 {
                 bail!("radius must be positive");
             }
-            let (title, f, k) = if calc == "orbital_velocity" { ("Orbital Velocity", "v = √(GM/r)", 1.0) } else { ("Escape Velocity", "v = √(2GM/r)", 2.0) };
-            format!("{}Formula: {f}\n\nInputs:\n  M = {} kg\n  r = {} m\n\nResult:\n  v = {}", heading(title), sci(m), sci(r), kmps((k * G * m / r).sqrt()))
+            let (title, f, k) = if calc == "orbital_velocity" {
+                ("Orbital Velocity", "v = √(GM/r)", 1.0)
+            } else {
+                ("Escape Velocity", "v = √(2GM/r)", 2.0)
+            };
+            format!(
+                "{}Formula: {f}\n\nInputs:\n  M = {} kg\n  r = {} m\n\nResult:\n  v = {}",
+                heading(title),
+                sci(m),
+                sci(r),
+                kmps((k * G * m / r).sqrt())
+            )
         }
         "orbital_period" => {
             let sma = kv.need_any(&["semi_major_axis_m", "semi_major_axis", "a"])?;
@@ -317,9 +568,18 @@ fn orbital(_: &Ctx, a: &Args) -> Result<String> {
             if d <= 0.0 {
                 bail!("distance must be positive");
             }
-            format!("{}Formula: F = Gm₁m₂/r²\n\nInputs:\n  m1 = {} kg\n  m2 = {} kg\n  r  = {} m\n\nResult:\n  F = {} N", heading("Gravitational Force"), sci(m1), sci(m2), sci(d), sci(G * m1 * m2 / (d * d)))
+            format!(
+                "{}Formula: F = Gm₁m₂/r²\n\nInputs:\n  m1 = {} kg\n  m2 = {} kg\n  r  = {} m\n\nResult:\n  F = {} N",
+                heading("Gravitational Force"),
+                sci(m1),
+                sci(m2),
+                sci(d),
+                sci(G * m1 * m2 / (d * d))
+            )
         }
-        _ => bail!("unknown calculation; use orbital_velocity, escape_velocity, orbital_period, hohmann_transfer, gravitational_force"),
+        _ => bail!(
+            "unknown calculation; use orbital_velocity, escape_velocity, orbital_period, hohmann_transfer, gravitational_force"
+        ),
     })
 }
 
@@ -330,7 +590,10 @@ fn sexagesimal(s: &str) -> Result<f64> {
         .trim_start_matches(['-', '+'])
         .split([':', ' ', 'h', 'm', 's', '°', '\'', '"', 'd'])
         .filter(|x| !x.is_empty())
-        .map(|x| x.parse::<f64>().map_err(|_| anyhow!("'{s}' is not a valid angle")))
+        .map(|x| {
+            x.parse::<f64>()
+                .map_err(|_| anyhow!("'{s}' is not a valid angle"))
+        })
         .collect::<Result<_>>()?;
     if parts.is_empty() {
         bail!("'{s}' is not a valid angle");
@@ -363,7 +626,12 @@ fn parse_when(kv: &KeyValues) -> Result<DateTime<Utc>> {
             if let Ok(d) = DateTime::parse_from_rfc3339(t) {
                 return Ok(d.with_timezone(&Utc));
             }
-            for f in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
+            for f in [
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%dT%H:%M",
+                "%Y-%m-%d %H:%M",
+            ] {
                 if let Ok(d) = NaiveDateTime::parse_from_str(t, f) {
                     return Ok(d.and_utc());
                 }
@@ -393,7 +661,13 @@ fn lst_from(kv: &KeyValues) -> Result<(f64, String)> {
     let lon = kv.any(&["longitude_deg", "longitude", "lon"]).ok_or_else(|| anyhow!("give lst_hours=…, or longitude_deg=… (east positive) with an optional datetime=… UTC"))?;
     let t = parse_when(kv)?;
     let l = lst(julian(t), lon);
-    Ok((l, format!("  LST computed for {} at longitude {lon}°: {l:.4} h\n", t.format("%Y-%m-%d %H:%M:%S UTC"))))
+    Ok((
+        l,
+        format!(
+            "  LST computed for {} at longitude {lon}°: {l:.4} h\n",
+            t.format("%Y-%m-%d %H:%M:%S UTC")
+        ),
+    ))
 }
 
 fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
@@ -406,12 +680,19 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
             let mut s = heading("Right Ascension Conversion");
             if ra.contains([':', 'h', ' ']) {
                 let h = sexagesimal(ra)?;
-                s += &format!("Input: {ra} (h:m:s)\n\n  Decimal hours:   {h:.6} h\n  Decimal degrees: {:.6}°", h * 15.0);
+                s += &format!(
+                    "Input: {ra} (h:m:s)\n\n  Decimal hours:   {h:.6} h\n  Decimal degrees: {:.6}°",
+                    h * 15.0
+                );
             } else {
-                let deg: f64 = ra.parse().map_err(|_| anyhow!("ra '{ra}' is not a number or h:m:s"))?;
+                let deg: f64 = ra
+                    .parse()
+                    .map_err(|_| anyhow!("ra '{ra}' is not a number or h:m:s"))?;
                 let h = deg.rem_euclid(360.0) / 15.0;
                 let (hh, mm, ss) = split_sexagesimal(h);
-                s += &format!("Input: {deg}°\n\n  Decimal hours: {h:.6} h\n  HMS: {hh}h {mm}m {ss:.2}s  ({hh}:{mm:02}:{ss:05.2})");
+                s += &format!(
+                    "Input: {deg}°\n\n  Decimal hours: {h:.6} h\n  HMS: {hh}h {mm}m {ss:.2}s  ({hh}:{mm:02}:{ss:05.2})"
+                );
             }
             s
         }
@@ -419,12 +700,19 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
             let dec = kv.text("dec").unwrap_or(raw.trim()).trim();
             let mut s = heading("Declination Conversion");
             if dec.contains([':', '°', ' ', '\'']) {
-                s += &format!("Input: {dec} (d:m:s)\n\n  Decimal degrees: {:.6}°", sexagesimal(dec)?);
+                s += &format!(
+                    "Input: {dec} (d:m:s)\n\n  Decimal degrees: {:.6}°",
+                    sexagesimal(dec)?
+                );
             } else {
-                let deg: f64 = dec.parse().map_err(|_| anyhow!("dec '{dec}' is not a number or d:m:s"))?;
+                let deg: f64 = dec
+                    .parse()
+                    .map_err(|_| anyhow!("dec '{dec}' is not a number or d:m:s"))?;
                 let (d, m, sec) = split_sexagesimal(deg);
                 let sign = if deg < 0.0 { "-" } else { "+" };
-                s += &format!("Input: {deg}°\n\n  DMS: {sign}{d}° {m}' {sec:.2}\"  ({sign}{d}:{m:02}:{sec:05.2})");
+                s += &format!(
+                    "Input: {deg}°\n\n  DMS: {sign}{d}° {m}' {sec:.2}\"  ({sign}{d}:{m:02}:{sec:05.2})"
+                );
             }
             s
         }
@@ -433,14 +721,18 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
                 Some(t) => sexagesimal(t)?,
                 None => kv.need_any(&["ra_deg"])? / 15.0,
             };
-            let dec = sexagesimal(kv.text_any(&["dec_deg", "dec"]).ok_or_else(|| anyhow!("missing dec_deg"))?)?;
+            let dec = sexagesimal(
+                kv.text_any(&["dec_deg", "dec"])
+                    .ok_or_else(|| anyhow!("missing dec_deg"))?,
+            )?;
             let lat = kv.need_any(&["latitude_deg", "latitude", "lat"])?;
             let (lst_h, note) = lst_from(&kv)?;
             let ha = (lst_h - ra) * 15.0;
             let (har, decr, latr) = (ha.to_radians(), dec.to_radians(), lat.to_radians());
             let sin_alt = decr.sin() * latr.sin() + decr.cos() * latr.cos() * har.cos();
             let alt = sin_alt.asin();
-            let cos_az = ((decr.sin() - alt.sin() * latr.sin()) / (alt.cos() * latr.cos())).clamp(-1.0, 1.0);
+            let cos_az =
+                ((decr.sin() - alt.sin() * latr.sin()) / (alt.cos() * latr.cos())).clamp(-1.0, 1.0);
             let mut az = cos_az.acos().to_degrees();
             if har.sin() > 0.0 {
                 az = 360.0 - az;
@@ -450,7 +742,11 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
                 "{}Inputs:\n  RA {ra:.4} h, Dec {dec:.4}°, latitude {lat:.4}°, LST {lst_h:.4} h\n{note}\n  Hour angle: {:.4}°\n\nResults:\n  Altitude: {alt:.4}°\n  Azimuth:  {az:.4}° (from north, through east){}",
                 heading("Equatorial → Horizontal"),
                 ha.rem_euclid(360.0),
-                if alt < 0.0 { "\n\n  The object is below the horizon." } else { "" }
+                if alt < 0.0 {
+                    "\n\n  The object is below the horizon."
+                } else {
+                    ""
+                }
             )
         }
         "horizontal_to_equatorial" => {
@@ -460,7 +756,8 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
             let (lst_h, note) = lst_from(&kv)?;
             let (altr, azr, latr) = (alt.to_radians(), az.to_radians(), lat.to_radians());
             let decr = (altr.sin() * latr.sin() + altr.cos() * latr.cos() * azr.cos()).asin();
-            let cos_ha = ((altr.sin() - decr.sin() * latr.sin()) / (decr.cos() * latr.cos())).clamp(-1.0, 1.0);
+            let cos_ha = ((altr.sin() - decr.sin() * latr.sin()) / (decr.cos() * latr.cos()))
+                .clamp(-1.0, 1.0);
             let mut ha = cos_ha.acos().to_degrees();
             if azr.sin() > 0.0 {
                 ha = 360.0 - ha;
@@ -483,10 +780,17 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
             let n2 = d1.cos() * d2.sin() - d1.sin() * d2.cos() * dr.cos();
             let den = d1.sin() * d2.sin() + d1.cos() * d2.cos() * dr.cos();
             let sep = (n1.hypot(n2)).atan2(den).to_degrees();
-            format!("{}Separation: {sep:.6}°\n          = {:.4} arcmin\n          = {:.2} arcsec", heading("Angular Separation (Vincenty)"), sep * 60.0, sep * 3600.0)
+            format!(
+                "{}Separation: {sep:.6}°\n          = {:.4} arcmin\n          = {:.2} arcsec",
+                heading("Angular Separation (Vincenty)"),
+                sep * 60.0,
+                sep * 3600.0
+            )
         }
         "sidereal_time" | "lst" => {
-            let lon = kv.any(&["longitude_deg", "longitude", "lon"]).unwrap_or(0.0);
+            let lon = kv
+                .any(&["longitude_deg", "longitude", "lon"])
+                .unwrap_or(0.0);
             let t = parse_when(&kv)?;
             let jd = julian(t);
             let gmst = lst(jd, 0.0);
@@ -499,7 +803,9 @@ fn coordinates(_: &Ctx, a: &Args) -> Result<String> {
                 t.format("%Y-%m-%d %H:%M:%S UTC")
             )
         }
-        _ => bail!("unknown conversion; use ra_format, dec_format, equatorial_to_horizontal, horizontal_to_equatorial, angular_separation, sidereal_time"),
+        _ => bail!(
+            "unknown conversion; use ra_format, dec_format, equatorial_to_horizontal, horizontal_to_equatorial, angular_separation, sidereal_time"
+        ),
     })
 }
 
@@ -518,8 +824,12 @@ fn phase_name(f: f64) -> &'static str {
 }
 
 fn moon_phase(_: &Ctx, a: &Args) -> Result<String> {
-    let date = match a.opt_str("date").filter(|d| !d.trim().is_empty() && !d.eq_ignore_ascii_case("today")) {
-        Some(d) => NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").map_err(|_| anyhow!("date should be YYYY-MM-DD"))?,
+    let date = match a
+        .opt_str("date")
+        .filter(|d| !d.trim().is_empty() && !d.eq_ignore_ascii_case("today"))
+    {
+        Some(d) => NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d")
+            .map_err(|_| anyhow!("date should be YYYY-MM-DD"))?,
         None => Utc::now().date_naive(),
     };
     // Evaluate at noon UTC.
@@ -529,7 +839,11 @@ fn moon_phase(_: &Ctx, a: &Args) -> Result<String> {
     let illum = (1.0 - (f * 2.0 * PI).cos()) / 2.0 * 100.0;
     let to_new = SYNODIC - age;
     let to_full = (SYNODIC / 2.0 - age).rem_euclid(SYNODIC);
-    let day = |d: f64| (date + Duration::days(d.round() as i64)).format("%Y-%m-%d").to_string();
+    let day = |d: f64| {
+        (date + Duration::days(d.round() as i64))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
     Ok(format!(
         "{}Date: {date}\n\n  Phase:         {}\n  Illumination:  {illum:.1}%\n  Age:           {age:.1} of {SYNODIC:.2} days\n  Next new moon:  {} (in ~{:.0} days)\n  Next full moon: {} (in ~{:.0} days)\n\n\
          (Mean-cycle estimate; actual times can differ by up to ~half a day.)",
@@ -554,16 +868,40 @@ mod tests {
     #[test]
     fn astronomy() {
         assert!(run(planet_info, json!({"planet": "Saturn"})).contains("274"));
-        let l = run(star, json!({"calculation": "luminosity", "params": "radius_solar=1, temperature_k=5772"}));
+        let l = run(
+            star,
+            json!({"calculation": "luminosity", "params": "radius_solar=1, temperature_k=5772"}),
+        );
         assert!(l.contains("0.99999"), "{l}");
-        assert!(run(star, json!({"calculation": "distance", "params": "parallax_arcsec=0.7687"})).contains("4.24"));
-        let e = run(orbital, json!({"calculation": "escape_velocity", "params": "mass=earth, radius_m=6.371e6"}));
+        assert!(
+            run(
+                star,
+                json!({"calculation": "distance", "params": "parallax_arcsec=0.7687"})
+            )
+            .contains("4.24")
+        );
+        let e = run(
+            orbital,
+            json!({"calculation": "escape_velocity", "params": "mass=earth, radius_m=6.371e6"}),
+        );
         assert!(e.contains("11.18"), "{e}");
-        assert!(run(coordinates, json!({"conversion": "ra_format", "params": "ra=12:30:00"})).contains("187.500000"));
+        assert!(
+            run(
+                coordinates,
+                json!({"conversion": "ra_format", "params": "ra=12:30:00"})
+            )
+            .contains("187.500000")
+        );
         // Full moon on 2024-04-23 (23:49 UTC), new moon 2024-04-08.
         assert!(run(moon_phase, json!({"date": "2024-04-24"})).contains("Full Moon"));
         assert!(run(moon_phase, json!({"date": "2024-04-08"})).contains("New Moon"));
         // GMST at J2000.0 is 18.697 h.
-        assert!(run(coordinates, json!({"conversion": "sidereal_time", "params": "datetime=2000-01-01T12:00:00Z"})).contains("GMST: 18.6973"));
+        assert!(
+            run(
+                coordinates,
+                json!({"conversion": "sidereal_time", "params": "datetime=2000-01-01T12:00:00Z"})
+            )
+            .contains("GMST: 18.6973")
+        );
     }
 }

@@ -15,9 +15,13 @@ pub const MAX_BYTES: usize = 20 * 1024 * 1024;
 /// server never fetches remote URLs on a client's behalf.
 pub fn from_data_url(url: &str) -> Result<Image> {
     let Some(rest) = url.strip_prefix("data:") else {
-        bail!("only base64 data: URLs are supported for images (the server does not download remote URLs)");
+        bail!(
+            "only base64 data: URLs are supported for images (the server does not download remote URLs)"
+        );
     };
-    let Some((meta, data)) = rest.split_once(',') else { bail!("malformed data: URL") };
+    let Some((meta, data)) = rest.split_once(',') else {
+        bail!("malformed data: URL")
+    };
     if !meta.ends_with(";base64") {
         bail!("image data: URL must be base64-encoded");
     }
@@ -31,14 +35,19 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Image> {
     if bytes.len() > MAX_BYTES {
         bail!("image is larger than {} MB", MAX_BYTES / 1024 / 1024);
     }
-    let img = image::load_from_memory(bytes).context("unsupported or corrupt image (use PNG, JPEG, WebP, GIF or BMP)")?;
+    let img = image::load_from_memory(bytes)
+        .context("unsupported or corrupt image (use PNG, JPEG, WebP, GIF or BMP)")?;
     let img = if img.width().max(img.height()) > MAX_SIDE {
         img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle)
     } else {
         img
     };
     let rgb = img.to_rgb8();
-    Ok(Image { width: rgb.width(), height: rgb.height(), rgb: rgb.into_raw() })
+    Ok(Image {
+        width: rgb.width(),
+        height: rgb.height(),
+        rgb: rgb.into_raw(),
+    })
 }
 
 #[cfg(test)]

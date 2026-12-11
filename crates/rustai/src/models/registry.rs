@@ -48,7 +48,9 @@ impl Registry {
 
     pub fn get(&self, id: &str) -> Option<&ModelEntry> {
         let id = id.to_lowercase();
-        self.models.iter().find(|m| m.id == id || m.repo.to_lowercase() == id)
+        self.models
+            .iter()
+            .find(|m| m.id == id || m.repo.to_lowercase() == id)
     }
 
     pub fn upsert(&mut self, entry: ModelEntry) {
@@ -67,13 +69,19 @@ impl Registry {
         if let Some(id) = requested.or(default) {
             return match self.get(id) {
                 Some(m) => Ok(m),
-                None => bail!("model '{id}' is not installed (see `rustai list`, or `rustai pull <hf-repo>`)"),
+                None => bail!(
+                    "model '{id}' is not installed (see `rustai list`, or `rustai pull <hf-repo>`)"
+                ),
             };
         }
         match self.models.as_slice() {
-            [] => bail!("no models installed yet; try `rustai pull OpenVINO/Qwen2.5-1.5B-Instruct-int4-cw-ov`"),
+            [] => bail!(
+                "no models installed yet; try `rustai pull OpenVINO/Qwen2.5-1.5B-Instruct-int4-cw-ov`"
+            ),
             [only] => Ok(only),
-            _ => bail!("several models installed; pass --model or set one with `rustai default <id>`"),
+            _ => bail!(
+                "several models installed; pass --model or set one with `rustai default <id>`"
+            ),
         }
     }
 }
@@ -88,7 +96,11 @@ pub fn dir_size(path: &std::path::Path) -> u64 {
     if let Ok(rd) = std::fs::read_dir(path) {
         for e in rd.flatten() {
             let p = e.path();
-            total += if p.is_dir() { dir_size(&p) } else { e.metadata().map(|m| m.len()).unwrap_or(0) };
+            total += if p.is_dir() {
+                dir_size(&p)
+            } else {
+                e.metadata().map(|m| m.len()).unwrap_or(0)
+            };
         }
     }
     total
@@ -100,7 +112,10 @@ mod tests {
 
     #[test]
     fn ids() {
-        assert_eq!(id_for_repo("Qwen/Qwen2.5-7B-Instruct"), "qwen2.5-7b-instruct");
+        assert_eq!(
+            id_for_repo("Qwen/Qwen2.5-7B-Instruct"),
+            "qwen2.5-7b-instruct"
+        );
         assert_eq!(id_for_repo("plain"), "plain");
     }
 }

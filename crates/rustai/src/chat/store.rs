@@ -20,7 +20,10 @@ pub const DEFAULT_PERSONAS: &[(&str, &str)] = &[
         "You are rustAI, an expert software engineer. Give correct, idiomatic code with brief explanations. \
          Prefer complete, runnable examples and point out pitfalls.",
     ),
-    ("concise", "You are rustAI. Answer in as few words as possible while staying accurate."),
+    (
+        "concise",
+        "You are rustAI. Answer in as few words as possible while staying accurate.",
+    ),
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,7 +92,9 @@ impl Store {
                 params![name, prompt],
             )?;
         }
-        Ok(Self { conn: Arc::new(Mutex::new(conn)) })
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+        })
     }
 
     fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -100,16 +105,28 @@ impl Store {
     pub fn personas(&self) -> Result<Vec<Persona>> {
         let db = self.db();
         let mut st = db.prepare("SELECT name, system_prompt FROM personas ORDER BY name")?;
-        let rows = st.query_map([], |r| Ok(Persona { name: r.get(0)?, system_prompt: r.get(1)? }))?;
+        let rows = st.query_map([], |r| {
+            Ok(Persona {
+                name: r.get(0)?,
+                system_prompt: r.get(1)?,
+            })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn persona(&self, name: &str) -> Result<Option<Persona>> {
         Ok(self
             .db()
-            .query_row("SELECT name, system_prompt FROM personas WHERE name=?1", [name], |r| {
-                Ok(Persona { name: r.get(0)?, system_prompt: r.get(1)? })
-            })
+            .query_row(
+                "SELECT name, system_prompt FROM personas WHERE name=?1",
+                [name],
+                |r| {
+                    Ok(Persona {
+                        name: r.get(0)?,
+                        system_prompt: r.get(1)?,
+                    })
+                },
+            )
             .optional()?)
     }
 
@@ -123,7 +140,10 @@ impl Store {
     }
 
     pub fn delete_persona(&self, name: &str) -> Result<bool> {
-        Ok(self.db().execute("DELETE FROM personas WHERE name=?1", [name])? > 0)
+        Ok(self
+            .db()
+            .execute("DELETE FROM personas WHERE name=?1", [name])?
+            > 0)
     }
 
     // ---- conversations
@@ -163,7 +183,13 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn update_conversation(&self, id: &str, title: Option<&str>, model: Option<&str>, persona: Option<&str>) -> Result<()> {
+    pub fn update_conversation(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        model: Option<&str>,
+        persona: Option<&str>,
+    ) -> Result<()> {
         let db = self.db();
         let n = db.execute(
             "UPDATE conversations SET title=COALESCE(?2,title), model=COALESCE(?3,model),
@@ -177,18 +203,29 @@ impl Store {
     }
 
     pub fn delete_conversation(&self, id: &str) -> Result<bool> {
-        Ok(self.db().execute("DELETE FROM conversations WHERE id=?1", [id])? > 0)
+        Ok(self
+            .db()
+            .execute("DELETE FROM conversations WHERE id=?1", [id])?
+            > 0)
     }
 
     // ---- messages
-    pub fn add_message(&self, conv: &str, msg: &ChatMessage, tokens_per_sec: Option<f32>) -> Result<i64> {
+    pub fn add_message(
+        &self,
+        conv: &str,
+        msg: &ChatMessage,
+        tokens_per_sec: Option<f32>,
+    ) -> Result<i64> {
         let db = self.db();
         db.execute(
             "INSERT INTO messages(conversation_id, role, content, created, tokens_per_sec) VALUES (?1,?2,?3,?4,?5)",
             params![conv, msg.role, msg.content, now(), tokens_per_sec.map(f64::from)],
         )?;
         let id = db.last_insert_rowid();
-        db.execute("UPDATE conversations SET updated=?2 WHERE id=?1", params![conv, now()])?;
+        db.execute(
+            "UPDATE conversations SET updated=?2 WHERE id=?1",
+            params![conv, now()],
+        )?;
         Ok(id)
     }
 
@@ -198,7 +235,13 @@ impl Store {
             "SELECT id, role, content, created, tokens_per_sec FROM messages WHERE conversation_id=?1 ORDER BY id",
         )?;
         let rows = st.query_map([conv], |r| {
-            Ok(StoredMessage { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created: r.get(3)?, tokens_per_sec: r.get(4)? })
+            Ok(StoredMessage {
+                id: r.get(0)?,
+                role: r.get(1)?,
+                content: r.get(2)?,
+                created: r.get(3)?,
+                tokens_per_sec: r.get(4)?,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -233,15 +276,21 @@ mod tests {
         let s = Store::in_memory().unwrap();
         assert!(s.persona("assistant").unwrap().is_some());
         let c = s.create_conversation("m", "assistant").unwrap();
-        s.add_message(&c.id, &ChatMessage::new("user", "hi"), None).unwrap();
-        s.add_message(&c.id, &ChatMessage::new("assistant", "hello"), Some(12.5)).unwrap();
+        s.add_message(&c.id, &ChatMessage::new("user", "hi"), None)
+            .unwrap();
+        s.add_message(&c.id, &ChatMessage::new("assistant", "hello"), Some(12.5))
+            .unwrap();
         let m = s.messages(&c.id).unwrap();
         assert_eq!(m.len(), 2);
         assert_eq!(m[1].tokens_per_sec, Some(12.5));
         s.pop_assistant(&c.id).unwrap();
         assert_eq!(s.messages(&c.id).unwrap().len(), 1);
-        s.update_conversation(&c.id, Some("Greeting"), None, None).unwrap();
-        assert_eq!(s.conversation(&c.id[..8]).unwrap().unwrap().title, "Greeting");
+        s.update_conversation(&c.id, Some("Greeting"), None, None)
+            .unwrap();
+        assert_eq!(
+            s.conversation(&c.id[..8]).unwrap().unwrap().title,
+            "Greeting"
+        );
         assert!(s.delete_conversation(&c.id).unwrap());
         assert!(s.messages(&c.id).unwrap().is_empty());
     }

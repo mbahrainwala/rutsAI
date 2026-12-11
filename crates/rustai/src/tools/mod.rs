@@ -70,12 +70,24 @@ pub struct Param {
 
 /// A required parameter.
 pub const fn req(name: &'static str, ty: Ty, description: &'static str) -> Param {
-    Param { name, ty, description, required: true, choices: &[] }
+    Param {
+        name,
+        ty,
+        description,
+        required: true,
+        choices: &[],
+    }
 }
 
 /// An optional parameter.
 pub const fn opt(name: &'static str, ty: Ty, description: &'static str) -> Param {
-    Param { name, ty, description, required: false, choices: &[] }
+    Param {
+        name,
+        ty,
+        description,
+        required: false,
+        choices: &[],
+    }
 }
 
 impl Param {
@@ -137,7 +149,12 @@ pub struct Toolkit {
 impl Toolkit {
     pub fn new(policy: Policy, data_dir: std::path::PathBuf) -> Self {
         let http = Arc::new(net::Http::new(policy.allow_private_network));
-        Self { policy, http, last_result: Arc::new(Mutex::new(f64::NAN)), data_dir }
+        Self {
+            policy,
+            http,
+            last_result: Arc::new(Mutex::new(f64::NAN)),
+            data_dir,
+        }
     }
 
     /// Context for one request with `scope`'s permissions.
@@ -181,7 +198,10 @@ impl Ctx {
     #[cfg(test)]
     pub fn test() -> Self {
         let dir = std::env::temp_dir();
-        let policy = Policy::from_config(&crate::config::ToolsConfig::default(), &dir.join("rustai-test-data"));
+        let policy = Policy::from_config(
+            &crate::config::ToolsConfig::default(),
+            &dir.join("rustai-test-data"),
+        );
         Toolkit::new(policy, dir).ctx(Scope::local())
     }
 }
@@ -196,12 +216,18 @@ pub fn run(ctx: &Ctx, tool: &Tool, args: &Value) -> (bool, String) {
         Err(e) => return (false, format!("Error: {e}")),
     };
     if let Some(missing) = tool.params.iter().find(|p| p.required && !args.has(p.name)) {
-        return (false, format!("Error: missing required parameter '{}'", missing.name));
+        return (
+            false,
+            format!("Error: missing required parameter '{}'", missing.name),
+        );
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (tool.run)(ctx, &args))) {
         Ok(Ok(out)) => (true, out),
         Ok(Err(e)) => (false, format!("Error: {e:#}")),
-        Err(_) => (false, format!("Error: tool '{}' crashed on these arguments", tool.name)),
+        Err(_) => (
+            false,
+            format!("Error: tool '{}' crashed on these arguments", tool.name),
+        ),
     }
 }
 
@@ -228,7 +254,11 @@ pub fn fmt_sig(x: f64, sig: usize) -> String {
         return "NaN".into();
     }
     if x.is_infinite() {
-        return if x > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+        return if x > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        };
     }
     if x == x.trunc() && x.abs() < 9.007_199_254_740_992e15 {
         return format!("{}", x as i64);
@@ -245,12 +275,20 @@ pub fn fmt_sig(x: f64, sig: usize) -> String {
     } else if point as usize >= digits.len() {
         format!("{}{}", digits, "0".repeat(point as usize - digits.len()))
     } else {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        format!(
+            "{}.{}",
+            &digits[..point as usize],
+            &digits[point as usize..]
+        )
     };
     if out.contains('.') {
         out = out.trim_end_matches('0').trim_end_matches('.').to_string();
     }
-    if neg && out != "0" { format!("-{out}") } else { out }
+    if neg && out != "0" {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// Scientific notation with `d` decimals, like Java's `%.{d}e` ("1.234560e-05").
@@ -263,12 +301,6 @@ pub fn sci(x: f64, d: usize) -> String {
         }
         None => s,
     }
-}
-
-/// Round to `d` decimals and format (for tables of results).
-pub fn round(x: f64, d: i32) -> String {
-    let f = 10f64.powi(d);
-    fmt_num((x * f).round() / f)
 }
 
 #[cfg(test)]
@@ -285,7 +317,6 @@ mod tests {
         assert_eq!(fmt_num(1e20), "100000000000000000000");
         assert_eq!(fmt_sig(2.0f64.sqrt(), 12), "1.41421356237");
         assert_eq!(sci(0.0000123456, 6), "1.234560e-05");
-        assert_eq!(round(3.14159, 2), "3.14");
     }
 
     #[test]
@@ -294,7 +325,13 @@ mod tests {
         let mut names = std::collections::HashSet::new();
         for t in all {
             assert!(names.insert(t.name), "duplicate tool {}", t.name);
-            assert!(t.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'), "{}", t.name);
+            assert!(
+                t.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+                "{}",
+                t.name
+            );
             assert!(!t.description.is_empty(), "{}", t.name);
             let d = t.definition();
             assert_eq!(d["function"]["name"], t.name);

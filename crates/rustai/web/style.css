@@ -30,6 +30,15 @@ header select { background: var(--bg); border: 1px solid var(--border); border-r
 .msg.user { align-self: flex-end; background: var(--user); padding: 10px 14px; border-radius: 14px; max-width: 80%; white-space: pre-wrap; }
 .msg.assistant p { margin: 0 0 .7em; }
 .msg.assistant p:last-child { margin-bottom: 0; }
+.msg .tools:empty { display: none; }
+.msg .tools { margin-bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.msg .tool { font-size: 13px; color: var(--muted); }
+.msg .tool summary { cursor: pointer; list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg .tool summary::-webkit-details-marker { display: none; }
+.msg .tool.running .icon { display: inline-block; animation: spin 1.2s linear infinite; }
+.msg .tool.failed { color: #c0392b; }
+.msg .tool pre { max-height: 240px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 4px 0 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .msg .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .msg pre { background: var(--code); padding: 12px; border-radius: 8px; overflow-x: auto; }
 .msg code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }

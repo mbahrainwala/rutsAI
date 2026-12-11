@@ -40,24 +40,40 @@ pub struct Scope {
 
 impl Scope {
     pub fn local() -> Self {
-        Self { files: true, extra_read: Vec::new() }
+        Self {
+            files: true,
+            extra_read: Vec::new(),
+        }
     }
 }
 
 impl Policy {
     pub fn from_config(c: &ToolsConfig, data_dir: &Path) -> Self {
         let dirs = directories::UserDirs::new();
-        let home = dirs.as_ref().map(|d| d.home_dir().to_path_buf()).unwrap_or_default();
+        let home = dirs
+            .as_ref()
+            .map(|d| d.home_dir().to_path_buf())
+            .unwrap_or_default();
         let read_dirs = match &c.read_dirs {
             Some(list) => list.iter().map(|d| expand(d, &home)).collect(),
             None => dirs
                 .as_ref()
-                .map(|d| [d.document_dir(), d.download_dir(), d.desktop_dir()].into_iter().flatten().map(Path::to_path_buf).collect())
+                .map(|d| {
+                    [d.document_dir(), d.download_dir(), d.desktop_dir()]
+                        .into_iter()
+                        .flatten()
+                        .map(Path::to_path_buf)
+                        .collect()
+                })
                 .unwrap_or_default(),
         };
         let write_dir = match &c.write_dir {
             Some(d) => expand(d, &home),
-            None => dirs.as_ref().and_then(|d| d.document_dir().map(Path::to_path_buf)).unwrap_or(home.clone()).join("rustAI"),
+            None => dirs
+                .as_ref()
+                .and_then(|d| d.document_dir().map(Path::to_path_buf))
+                .unwrap_or(home.clone())
+                .join("rustAI"),
         };
         Self {
             enabled: c.enabled,
@@ -76,14 +92,20 @@ impl Policy {
     pub fn check(&self, tool: &Tool, scope: &Scope) -> Result<()> {
         match tool.access {
             Access::Pure => Ok(()),
-            Access::Network if !self.network => bail!("internet tools are turned off (tools.network = false in config.toml)"),
+            Access::Network if !self.network => {
+                bail!("internet tools are turned off (tools.network = false in config.toml)")
+            }
             Access::Network => Ok(()),
             Access::ReadFiles if !scope.files && scope.extra_read.is_empty() => {
-                bail!("this request may not read files on the server (tools.remote_file_access = false); attach the file instead")
+                bail!(
+                    "this request may not read files on the server (tools.remote_file_access = false); attach the file instead"
+                )
             }
             Access::ReadFiles => Ok(()),
             Access::WriteFiles if !scope.files => {
-                bail!("this request may not write files on the server (tools.remote_file_access = false)")
+                bail!(
+                    "this request may not write files on the server (tools.remote_file_access = false)"
+                )
             }
             Access::WriteFiles => Ok(()),
         }
@@ -91,20 +113,40 @@ impl Policy {
 
     /// Resolve a path the model wants to read, or explain why it can't.
     pub fn readable(&self, scope: &Scope, path: &str) -> Result<PathBuf> {
-        let home = directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).unwrap_or_default();
+        let home = directories::UserDirs::new()
+            .map(|d| d.home_dir().to_path_buf())
+            .unwrap_or_default();
         let raw = expand(path.trim().trim_matches('"'), &home);
         let p = dunce_canonical(&raw).map_err(|_| anyhow!("file not found: {}", raw.display()))?;
         deny_secrets(&p)?;
-        if self.deny_dirs.iter().filter_map(|d| dunce_canonical(d).ok()).any(|d| p.starts_with(&d)) {
+        if self
+            .deny_dirs
+            .iter()
+            .filter_map(|d| dunce_canonical(d).ok())
+            .any(|d| p.starts_with(&d))
+        {
             bail!("{} is rustAI's private data folder", p.display());
         }
-        let allowed = scope.extra_read.iter().filter_map(|d| dunce_canonical(d).ok()).any(|d| p.starts_with(&d))
-            || (scope.files && self.read_dirs.iter().filter_map(|d| dunce_canonical(d).ok()).any(|d| p.starts_with(&d)));
+        let allowed = scope
+            .extra_read
+            .iter()
+            .filter_map(|d| dunce_canonical(d).ok())
+            .any(|d| p.starts_with(&d))
+            || (scope.files
+                && self
+                    .read_dirs
+                    .iter()
+                    .filter_map(|d| dunce_canonical(d).ok())
+                    .any(|d| p.starts_with(&d)));
         if !allowed {
             bail!(
                 "{} is outside the folders tools may read ({}). Add its folder to tools.read_dirs in config.toml",
                 p.display(),
-                self.read_dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", ")
+                self.read_dirs
+                    .iter()
+                    .map(|d| d.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         Ok(p)
@@ -119,14 +161,28 @@ impl Policy {
         }
         std::fs::create_dir_all(&self.write_dir)?;
         let root = dunce_canonical(&self.write_dir)?;
-        let full = if rel.is_absolute() { rel.to_path_buf() } else { root.join(rel) };
-        let parent = full.parent().ok_or_else(|| anyhow!("invalid output path"))?;
+        let full = if rel.is_absolute() {
+            rel.to_path_buf()
+        } else {
+            root.join(rel)
+        };
+        let parent = full
+            .parent()
+            .ok_or_else(|| anyhow!("invalid output path"))?;
         std::fs::create_dir_all(parent).ok();
-        let parent = dunce_canonical(parent).map_err(|_| anyhow!("invalid output folder {}", parent.display()))?;
+        let parent = dunce_canonical(parent)
+            .map_err(|_| anyhow!("invalid output folder {}", parent.display()))?;
         if !parent.starts_with(&root) {
-            bail!("tools may only write inside {} (tools.write_dir); got {}", root.display(), full.display());
+            bail!(
+                "tools may only write inside {} (tools.write_dir); got {}",
+                root.display(),
+                full.display()
+            );
         }
-        let out = parent.join(full.file_name().ok_or_else(|| anyhow!("output path needs a file name"))?);
+        let out = parent.join(
+            full.file_name()
+                .ok_or_else(|| anyhow!("output path needs a file name"))?,
+        );
         deny_secrets(&out)?;
         Ok(out)
     }
@@ -135,7 +191,11 @@ impl Policy {
         format!(
             "network {}, reads {}, writes {}",
             if self.network { "on" } else { "off" },
-            self.read_dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join("; "),
+            self.read_dirs
+                .iter()
+                .map(|d| d.display().to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
             self.write_dir.display()
         )
     }
@@ -161,21 +221,56 @@ fn dunce_canonical(p: &Path) -> std::io::Result<PathBuf> {
     })
 }
 
-const SECRET_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".config\\gcloud"];
-const SECRET_FILES: &[&str] = &[".netrc", "_netrc", ".git-credentials", ".npmrc", ".pypirc", "id_rsa", "id_ed25519", "id_ecdsa", "credentials", "credentials.json"];
+const SECRET_DIRS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".password-store",
+    ".config\\gcloud",
+];
+const SECRET_FILES: &[&str] = &[
+    ".netrc",
+    "_netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "credentials",
+    "credentials.json",
+];
 const SECRET_EXT: &[&str] = &["pem", "key", "pfx", "p12", "kdbx", "keystore", "jks"];
 
 fn deny_secrets(p: &Path) -> Result<()> {
     for c in p.components() {
         let s = c.as_os_str().to_string_lossy().to_lowercase();
         if SECRET_DIRS.iter().any(|d| s == *d) {
-            bail!("{} looks like a credentials folder; tools may not access it", p.display());
+            bail!(
+                "{} looks like a credentials folder; tools may not access it",
+                p.display()
+            );
         }
     }
-    let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if SECRET_FILES.contains(&name.as_str()) || name.starts_with(".env") || SECRET_EXT.contains(&ext.as_str()) {
-        bail!("{} looks like a secret (keys, credentials); tools may not access it", p.display());
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let ext = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if SECRET_FILES.contains(&name.as_str())
+        || name.starts_with(".env")
+        || SECRET_EXT.contains(&ext.as_str())
+    {
+        bail!(
+            "{} looks like a secret (keys, credentials); tools may not access it",
+            p.display()
+        );
     }
     Ok(())
 }
@@ -204,25 +299,62 @@ mod tests {
         for d in ["docs", "data", "other", "docs/.ssh"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
-        for f in ["docs/a.txt", "data/config.toml", "other/b.txt", "docs/.env", "docs/.ssh/x"] {
+        for f in [
+            "docs/a.txt",
+            "data/config.toml",
+            "other/b.txt",
+            "docs/.env",
+            "docs/.ssh/x",
+        ] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         let p = policy(&dir);
         let local = Scope::local();
-        assert!(p.readable(&local, &dir.join("docs/a.txt").to_string_lossy()).is_ok());
-        assert!(p.readable(&local, &dir.join("other/b.txt").to_string_lossy()).is_err());
-        assert!(p.readable(&local, &dir.join("docs/.env").to_string_lossy()).is_err());
-        assert!(p.readable(&local, &dir.join("docs/.ssh/x").to_string_lossy()).is_err());
-        assert!(p.readable(&local, &dir.join("docs/../other/b.txt").to_string_lossy()).is_err());
+        assert!(
+            p.readable(&local, &dir.join("docs/a.txt").to_string_lossy())
+                .is_ok()
+        );
+        assert!(
+            p.readable(&local, &dir.join("other/b.txt").to_string_lossy())
+                .is_err()
+        );
+        assert!(
+            p.readable(&local, &dir.join("docs/.env").to_string_lossy())
+                .is_err()
+        );
+        assert!(
+            p.readable(&local, &dir.join("docs/.ssh/x").to_string_lossy())
+                .is_err()
+        );
+        assert!(
+            p.readable(&local, &dir.join("docs/../other/b.txt").to_string_lossy())
+                .is_err()
+        );
         // Remote scope: only attachments.
-        let remote = Scope { files: false, extra_read: vec![dir.join("other")] };
-        assert!(p.readable(&remote, &dir.join("docs/a.txt").to_string_lossy()).is_err());
-        assert!(p.readable(&remote, &dir.join("other/b.txt").to_string_lossy()).is_ok());
+        let remote = Scope {
+            files: false,
+            extra_read: vec![dir.join("other")],
+        };
+        assert!(
+            p.readable(&remote, &dir.join("docs/a.txt").to_string_lossy())
+                .is_err()
+        );
+        assert!(
+            p.readable(&remote, &dir.join("other/b.txt").to_string_lossy())
+                .is_ok()
+        );
         // Writes.
-        assert!(p.writable("report.docx").unwrap().starts_with(dunce_canonical(&dir.join("out")).unwrap()));
+        assert!(
+            p.writable("report.docx")
+                .unwrap()
+                .starts_with(dunce_canonical(&dir.join("out")).unwrap())
+        );
         assert!(p.writable("sub/x.xlsx").is_ok());
         assert!(p.writable("../x.txt").is_err());
-        assert!(p.writable(&dir.join("other/x.txt").to_string_lossy()).is_err());
+        assert!(
+            p.writable(&dir.join("other/x.txt").to_string_lossy())
+                .is_err()
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -18,8 +18,7 @@ impl Paths {
                 .data_local_dir()
                 .join("rustAI"),
         };
-        std::fs::create_dir_all(&home)
-            .with_context(|| format!("creating {}", home.display()))?;
+        std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
         Ok(Self { home })
     }
 

@@ -41,7 +41,11 @@ pub fn load_api(paths: &Paths) -> Result<Api> {
 
 /// Installed runtime version (first line of `version.txt`), if any.
 pub fn installed_version(paths: &Paths) -> Option<String> {
-    if !paths.runtime_dir().join("bin/intel64/Release/openvino_genai_c.dll").exists() {
+    if !paths
+        .runtime_dir()
+        .join("bin/intel64/Release/openvino_genai_c.dll")
+        .exists()
+    {
         return None;
     }
     let v = std::fs::read_to_string(paths.runtime_dir().join("version.txt")).unwrap_or_default();
@@ -50,14 +54,23 @@ pub fn installed_version(paths: &Paths) -> Option<String> {
 
 pub fn setup(paths: &Paths, archive: Option<PathBuf>, skip_venv: bool) -> Result<()> {
     let installed = installed_version(paths);
-    if let Some(v) = installed.as_deref().filter(|v| !v.starts_with(OV_VERSION_TXT_PREFIX)) {
+    if let Some(v) = installed
+        .as_deref()
+        .filter(|v| !v.starts_with(OV_VERSION_TXT_PREFIX))
+    {
         println!("Upgrading OpenVINO GenAI runtime {v} -> {OV_VERSION}…");
         std::fs::remove_dir_all(paths.runtime_root())?;
         // Blobs compiled by another NPU compiler/plugin build must not be reused.
         let _ = std::fs::remove_dir_all(paths.npu_cache());
     }
-    if installed.as_deref().is_some_and(|v| v.starts_with(OV_VERSION_TXT_PREFIX)) {
-        println!("✓ OpenVINO GenAI runtime {OV_VERSION} already installed at {}", paths.runtime_root().display());
+    if installed
+        .as_deref()
+        .is_some_and(|v| v.starts_with(OV_VERSION_TXT_PREFIX))
+    {
+        println!(
+            "✓ OpenVINO GenAI runtime {OV_VERSION} already installed at {}",
+            paths.runtime_root().display()
+        );
     } else {
         let zip_path = match archive {
             Some(p) => p,
@@ -79,7 +92,9 @@ pub fn setup(paths: &Paths, archive: Option<PathBuf>, skip_venv: bool) -> Result
     }
 
     if skip_venv {
-        println!("Skipping conversion venv (--skip-venv). Only pre-converted OpenVINO models can be pulled.");
+        println!(
+            "Skipping conversion venv (--skip-venv). Only pre-converted OpenVINO models can be pulled."
+        );
     } else {
         ensure_venv(paths)?;
     }
@@ -111,7 +126,11 @@ pub fn ensure_venv(paths: &Paths) -> Result<()> {
 
 fn find_python() -> Result<String> {
     for cand in ["python", "py"] {
-        if Command::new(cand).arg("--version").output().is_ok_and(|o| o.status.success()) {
+        if Command::new(cand)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
             return Ok(cand.to_string());
         }
     }
@@ -139,7 +158,9 @@ pub fn doctor(paths: &Paths) -> Result<()> {
     if version.starts_with(OV_VERSION_TXT_PREFIX) {
         println!("✓ Runtime:       OpenVINO GenAI {version}");
     } else {
-        println!("! Runtime:       OpenVINO GenAI {version} (expected {OV_VERSION}; run `rustai setup` to upgrade)");
+        println!(
+            "! Runtime:       OpenVINO GenAI {version} (expected {OV_VERSION}; run `rustai setup` to upgrade)"
+        );
     }
 
     let devices = available_devices(&api)?;
@@ -161,17 +182,28 @@ pub fn doctor(paths: &Paths) -> Result<()> {
             ),
             None => println!("- iGPU:          none found (`--device igpu` unavailable)"),
         }
-        println!("✓ CPU:           {}", device_property(&api, "CPU", "FULL_DEVICE_NAME").unwrap_or_default());
+        println!(
+            "✓ CPU:           {}",
+            device_property(&api, "CPU", "FULL_DEVICE_NAME").unwrap_or_default()
+        );
         if !map.excluded.is_empty() {
-            println!("  Never used:    {} (discrete GPU: separate memory)", map.excluded.join(", "));
+            println!(
+                "  Never used:    {} (discrete GPU: separate memory)",
+                map.excluded.join(", ")
+            );
         }
-        println!("  RAM:           {:.1} GB", crate::models::total_ram() as f64 / 1e9);
+        println!(
+            "  RAM:           {:.1} GB",
+            crate::models::total_ram() as f64 / 1e9
+        );
     }
 
     if paths.venv_optimum_cli().exists() {
         println!("✓ Converter:     {}", paths.venv().display());
     } else {
-        println!("- Converter:     not installed (`rustai setup` creates it; needed only for non-OpenVINO repos)");
+        println!(
+            "- Converter:     not installed (`rustai setup` creates it; needed only for non-OpenVINO repos)"
+        );
     }
     Ok(())
 }
@@ -183,7 +215,10 @@ pub fn available_devices(api: &Api) -> Result<Vec<String>> {
         if st != OV_OK {
             bail!("ov_core_create: {}", api.error_message(st));
         }
-        let mut devs = ov_available_devices_t { devices: std::ptr::null_mut(), size: 0 };
+        let mut devs = ov_available_devices_t {
+            devices: std::ptr::null_mut(),
+            size: 0,
+        };
         let st = (api.ov_core_get_available_devices)(core, &mut devs);
         let mut out = Vec::new();
         if st == OV_OK {
@@ -208,9 +243,13 @@ pub fn device_map(api: &Api) -> Result<crate::device::DeviceMap> {
         if d == "NPU" {
             map.npu = true;
         } else if d.starts_with("GPU") {
-            let kind = device_property(api, &d, "DEVICE_TYPE").unwrap_or_default().to_lowercase();
+            let kind = device_property(api, &d, "DEVICE_TYPE")
+                .unwrap_or_default()
+                .to_lowercase();
             let name = device_property(api, &d, "FULL_DEVICE_NAME").unwrap_or_default();
-            let integrated = kind.contains("integrated") && !name.contains("dGPU") && !name.to_lowercase().contains("nvidia");
+            let integrated = kind.contains("integrated")
+                && !name.contains("dGPU")
+                && !name.to_lowercase().contains("nvidia");
             if integrated && map.igpu.is_none() {
                 map.igpu = Some(d);
             } else {
@@ -254,7 +293,12 @@ fn device_property(api: &Api, device: &str, key: &str) -> Option<String> {
 
 /// Stream `url` to `dest`, showing a progress bar (or, for non-interactive progress, logging every
 /// ~10% of large files). Writes to `dest.part` and renames on success.
-pub fn download(url: &str, dest: &Path, bearer: Option<&str>, progress: Option<crate::models::Progress>) -> Result<()> {
+pub fn download(
+    url: &str,
+    dest: &Path,
+    bearer: Option<&str>,
+    progress: Option<crate::models::Progress>,
+) -> Result<()> {
     let quiet = progress.is_some_and(|p| !p.interactive);
     let client = reqwest::blocking::Client::builder()
         .user_agent(concat!("rustai/", env!("CARGO_PKG_VERSION")))
@@ -264,21 +308,36 @@ pub fn download(url: &str, dest: &Path, bearer: Option<&str>, progress: Option<c
     if let Some(t) = bearer {
         req = req.bearer_auth(t);
     }
-    let mut resp = req.send()?.error_for_status().with_context(|| format!("GET {url}"))?;
+    let mut resp = req
+        .send()?
+        .error_for_status()
+        .with_context(|| format!("GET {url}"))?;
     let total = resp.content_length().unwrap_or(0);
-    let pb = if quiet { ProgressBar::hidden() } else { ProgressBar::new(total) };
+    let pb = if quiet {
+        ProgressBar::hidden()
+    } else {
+        ProgressBar::new(total)
+    };
     let mut next_report = 10u64;
     pb.set_style(
-        ProgressStyle::with_template("  {msg:30!} {bar:30} {bytes:>10}/{total_bytes:<10} {bytes_per_sec:>12} {eta}")
-            .unwrap(),
+        ProgressStyle::with_template(
+            "  {msg:30!} {bar:30} {bytes:>10}/{total_bytes:<10} {bytes_per_sec:>12} {eta}",
+        )
+        .unwrap(),
     );
-    pb.set_message(dest.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+    pb.set_message(
+        dest.file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    );
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let part = dest.with_extension(format!(
         "{}part",
-        dest.extension().map(|e| format!("{}.", e.to_string_lossy())).unwrap_or_default()
+        dest.extension()
+            .map(|e| format!("{}.", e.to_string_lossy()))
+            .unwrap_or_default()
     ));
     let mut file = File::create(&part)?;
     let mut buf = vec![0u8; 1 << 20];
@@ -311,7 +370,9 @@ fn extract_strip_top(zip_path: &Path, dest: &Path) -> Result<()> {
     let pb = ProgressBar::new(archive.len() as u64);
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        let Some(rel) = entry.enclosed_name() else { continue };
+        let Some(rel) = entry.enclosed_name() else {
+            continue;
+        };
         let stripped: PathBuf = rel.components().skip(1).collect();
         if stripped.as_os_str().is_empty() {
             continue;

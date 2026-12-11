@@ -85,7 +85,9 @@ pub struct CpuIgpuConfig {
 
 impl Default for CpuIgpuConfig {
     fn default() -> Self {
-        Self { max_prompt_len: 8192 }
+        Self {
+            max_prompt_len: 8192,
+        }
     }
 }
 
@@ -111,7 +113,10 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     pub fn effective_api_key(&self) -> Option<String> {
-        std::env::var("RUSTAI_API_KEY").ok().or_else(|| self.api_key.clone()).filter(|k| !k.trim().is_empty())
+        std::env::var("RUSTAI_API_KEY")
+            .ok()
+            .or_else(|| self.api_key.clone())
+            .filter(|k| !k.trim().is_empty())
     }
 }
 
@@ -131,19 +136,33 @@ impl Default for Config {
 
 impl Default for NpuConfig {
     fn default() -> Self {
-        Self { max_prompt_len: 4096, min_response_len: 512, generate_hint: "BEST_PERF".into() }
+        Self {
+            max_prompt_len: 4096,
+            min_response_len: 512,
+            generate_hint: "BEST_PERF".into(),
+        }
     }
 }
 
 impl Default for GenerationDefaults {
     fn default() -> Self {
-        Self { max_new_tokens: 1024, temperature: 0.7, top_p: 0.9, top_k: 40, repetition_penalty: 1.05 }
+        Self {
+            max_new_tokens: 1024,
+            temperature: 0.7,
+            top_p: 0.9,
+            top_k: 40,
+            repetition_penalty: 1.05,
+        }
     }
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), port: 11500, api_key: None }
+        Self {
+            host: "127.0.0.1".into(),
+            port: 11500,
+            api_key: None,
+        }
     }
 }
 

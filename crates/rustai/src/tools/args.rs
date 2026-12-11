@@ -30,7 +30,10 @@ impl Args {
         // Exact name first, then case/underscore-insensitive (models mix camelCase and snake_case).
         self.0.get(name).filter(|v| !v.is_null()).or_else(|| {
             let want = norm(name);
-            self.0.iter().find(|(k, v)| norm(k) == want && !v.is_null()).map(|(_, v)| v)
+            self.0
+                .iter()
+                .find(|(k, v)| norm(k) == want && !v.is_null())
+                .map(|(_, v)| v)
         })
     }
 
@@ -52,7 +55,8 @@ impl Args {
     }
 
     pub fn str(&self, name: &str) -> Result<String> {
-        self.opt_str(name).ok_or_else(|| anyhow!("'{name}' is required"))
+        self.opt_str(name)
+            .ok_or_else(|| anyhow!("'{name}' is required"))
     }
 
     pub fn str_or(&self, name: &str, default: &str) -> String {
@@ -64,17 +68,16 @@ impl Args {
             None => Ok(None),
             Some(Value::Number(n)) => Ok(n.as_f64()),
             Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
-            Some(Value::String(s)) => parse_number(s).map(Some).ok_or_else(|| anyhow!("'{name}' must be a number, got '{s}'")),
+            Some(Value::String(s)) => parse_number(s)
+                .map(Some)
+                .ok_or_else(|| anyhow!("'{name}' must be a number, got '{s}'")),
             Some(v) => bail!("'{name}' must be a number, got {v}"),
         }
     }
 
     pub fn f64(&self, name: &str) -> Result<f64> {
-        self.opt_f64(name)?.ok_or_else(|| anyhow!("'{name}' is required"))
-    }
-
-    pub fn f64_or(&self, name: &str, default: f64) -> Result<f64> {
-        Ok(self.opt_f64(name)?.unwrap_or(default))
+        self.opt_f64(name)?
+            .ok_or_else(|| anyhow!("'{name}' is required"))
     }
 
     pub fn opt_i64(&self, name: &str) -> Result<Option<i64>> {
@@ -86,7 +89,8 @@ impl Args {
     }
 
     pub fn i64(&self, name: &str) -> Result<i64> {
-        self.opt_i64(name)?.ok_or_else(|| anyhow!("'{name}' is required"))
+        self.opt_i64(name)?
+            .ok_or_else(|| anyhow!("'{name}' is required"))
     }
 
     pub fn i64_or(&self, name: &str, default: i64) -> Result<i64> {
@@ -114,13 +118,23 @@ impl Args {
 }
 
 fn norm(s: &str) -> String {
-    s.chars().filter(|c| *c != '_' && *c != '-').flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Parse "1,234.5", "1_000", " 3.0e8 ", "50%" (→ 50) as a number.
 pub fn parse_number(s: &str) -> Option<f64> {
-    let t: String = s.trim().trim_end_matches('%').chars().filter(|c| *c != ',' && *c != '_' && *c != ' ').collect();
-    t.parse::<f64>().ok().filter(|x| !x.is_nan() || t.eq_ignore_ascii_case("nan"))
+    let t: String = s
+        .trim()
+        .trim_end_matches('%')
+        .chars()
+        .filter(|c| *c != ',' && *c != '_' && *c != ' ')
+        .collect();
+    t.parse::<f64>()
+        .ok()
+        .filter(|x| !x.is_nan() || t.eq_ignore_ascii_case("nan"))
 }
 
 /// Parse "key=value, key2=value2" (also ":" and ";" / newlines as separators) into pairs with
@@ -134,10 +148,15 @@ impl KeyValues {
         if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(s) {
             return Self(
                 m.into_iter()
-                    .map(|(k, v)| (k.trim().to_string(), match v {
-                        Value::String(s) => s,
-                        v => v.to_string(),
-                    }))
+                    .map(|(k, v)| {
+                        (
+                            k.trim().to_string(),
+                            match v {
+                                Value::String(s) => s,
+                                v => v.to_string(),
+                            },
+                        )
+                    })
                     .collect(),
             );
         }
@@ -150,7 +169,9 @@ impl KeyValues {
                 continue;
             }
             match t.split_once('=').or_else(|| t.split_once(':')) {
-                Some((k, v)) if !k.trim().is_empty() && !k.trim().contains(' ') => out.push((k.trim().to_string(), v.trim().to_string())),
+                Some((k, v)) if !k.trim().is_empty() && !k.trim().contains(' ') => {
+                    out.push((k.trim().to_string(), v.trim().to_string()))
+                }
                 _ => {
                     if let Some((_, v)) = out.last_mut() {
                         v.push(',');
@@ -180,17 +201,15 @@ impl KeyValues {
         keys.iter().find_map(|k| self.get(k))
     }
 
-    pub fn need(&self, key: &str) -> Result<f64> {
-        self.get(key).ok_or_else(|| anyhow!("missing value '{key}' (give it as {key}=<number>)"))
-    }
-
-    pub fn has(&self, key: &str) -> bool {
-        self.get(key).is_some()
-    }
-
     /// First present key among aliases, or an error naming the first one.
     pub fn need_any(&self, keys: &[&str]) -> Result<f64> {
-        self.any(keys).ok_or_else(|| anyhow!("missing value '{}' (give it as {}=<number>)", keys[0], keys[0]))
+        self.any(keys).ok_or_else(|| {
+            anyhow!(
+                "missing value '{}' (give it as {}=<number>)",
+                keys[0],
+                keys[0]
+            )
+        })
     }
 
     /// First present text among aliases.
@@ -202,7 +221,14 @@ impl KeyValues {
 /// Parse a list of numbers separated by commas, spaces, semicolons or newlines (or a JSON array).
 pub fn numbers(s: &str) -> Result<Vec<f64>> {
     if let Ok(Value::Array(a)) = serde_json::from_str::<Value>(s) {
-        return a.iter().map(|v| v.as_f64().or_else(|| v.as_str().and_then(parse_number)).ok_or_else(|| anyhow!("not a number: {v}"))).collect();
+        return a
+            .iter()
+            .map(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(parse_number))
+                    .ok_or_else(|| anyhow!("not a number: {v}"))
+            })
+            .collect();
     }
     s.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
         .filter(|t| !t.trim().is_empty())
@@ -234,9 +260,18 @@ mod tests {
         assert_eq!(kv.get("A"), Some(2.5));
         assert_eq!(kv.get("v"), Some(10.0));
         assert_eq!(kv.get("F"), Some(1000.0));
-        assert_eq!(KeyValues::parse("data=1,2,3, n=4").text("data"), Some("1,2,3"));
-        assert_eq!(KeyValues::parse(r#"{"m": 5, "unit": "kg"}"#).text("unit"), Some("kg"));
-        assert_eq!(numbers("1, 2 3;4\n5").unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(
+            KeyValues::parse("data=1,2,3, n=4").text("data"),
+            Some("1,2,3")
+        );
+        assert_eq!(
+            KeyValues::parse(r#"{"m": 5, "unit": "kg"}"#).text("unit"),
+            Some("kg")
+        );
+        assert_eq!(
+            numbers("1, 2 3;4\n5").unwrap(),
+            vec![1.0, 2.0, 3.0, 4.0, 5.0]
+        );
         assert_eq!(numbers("[1, \"2\"]").unwrap(), vec![1.0, 2.0]);
     }
 }

@@ -10,12 +10,14 @@ use super::Tool;
 use super::catalog;
 
 const STOP: &[&str] = &[
-    "a", "an", "the", "is", "are", "was", "were", "be", "been", "am", "do", "does", "did", "of", "to", "in", "on", "for", "with",
-    "and", "or", "but", "if", "then", "than", "that", "this", "these", "those", "it", "its", "i", "me", "my", "you", "your", "we",
-    "our", "he", "she", "they", "them", "what", "which", "who", "whom", "how", "why", "when", "where", "can", "could", "would",
-    "should", "will", "shall", "may", "might", "must", "please", "tell", "give", "show", "get", "find", "need", "want", "like",
-    "some", "any", "all", "from", "by", "at", "as", "about", "into", "out", "up", "down", "so", "not", "no", "yes", "there",
-    "here", "just", "also", "use", "using", "make", "help", "let", "know", "much", "many", "more", "most", "one", "two", "value",
+    "a", "an", "the", "is", "are", "was", "were", "be", "been", "am", "do", "does", "did", "of",
+    "to", "in", "on", "for", "with", "and", "or", "but", "if", "then", "than", "that", "this",
+    "these", "those", "it", "its", "i", "me", "my", "you", "your", "we", "our", "he", "she",
+    "they", "them", "what", "which", "who", "whom", "how", "why", "when", "where", "can", "could",
+    "would", "should", "will", "shall", "may", "might", "must", "please", "tell", "give", "show",
+    "get", "find", "need", "want", "like", "some", "any", "all", "from", "by", "at", "as", "about",
+    "into", "out", "up", "down", "so", "not", "no", "yes", "there", "here", "just", "also", "use",
+    "using", "make", "help", "let", "know", "much", "many", "more", "most", "one", "two", "value",
     "values", "result", "number",
 ];
 
@@ -25,7 +27,11 @@ fn stem(w: &str) -> String {
         if w.len() > suf.len() + 3
             && let Some(base) = w.strip_suffix(suf)
         {
-            return if suf == "ies" { format!("{base}y") } else { base.to_string() };
+            return if suf == "ies" {
+                format!("{base}y")
+            } else {
+                base.to_string()
+            };
         }
     }
     w
@@ -72,7 +78,12 @@ fn index() -> &'static Index {
             docs.push(tf);
         }
         let avg = lens.iter().sum::<f32>() / lens.len().max(1) as f32;
-        Index { docs, lens, avg, df }
+        Index {
+            docs,
+            lens,
+            avg,
+            df,
+        }
     })
 }
 
@@ -107,8 +118,17 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
     let mut r = Vec::new();
     // Arithmetic: digits around an operator, or "what is 15% of".
     let b = q.as_bytes();
-    let arith = b.windows(3).any(|w| w[0].is_ascii_digit() && b"+-*/^%x".contains(&w[1]) && (w[2].is_ascii_digit() || w[2] == b' '))
-        || b.windows(5).any(|w| w[0].is_ascii_digit() && w[1] == b' ' && b"+-*/^x".contains(&w[2]) && w[3] == b' ' && w[4].is_ascii_digit());
+    let arith = b.windows(3).any(|w| {
+        w[0].is_ascii_digit()
+            && b"+-*/^%x".contains(&w[1])
+            && (w[2].is_ascii_digit() || w[2] == b' ')
+    }) || b.windows(5).any(|w| {
+        w[0].is_ascii_digit()
+            && w[1] == b' '
+            && b"+-*/^x".contains(&w[2])
+            && w[3] == b' '
+            && w[4].is_ascii_digit()
+    });
     if arith || lower.contains("% of") || lower.contains("percent of") {
         r.push(("calculate", 6.0));
     }
@@ -135,7 +155,9 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
     if lower.contains("attached file") {
         r.push(("file_info", 1.0));
     }
-    for w in ["latest", "today", "news", "current", "recent", "price of", "who won", "2025", "2026"] {
+    for w in [
+        "latest", "today", "news", "current", "recent", "price of", "who won", "2025", "2026",
+    ] {
         if lower.contains(w) {
             r.push(("web_research", 2.5));
             break;
@@ -149,11 +171,17 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
 pub fn select(query: &str, max: usize) -> Vec<&'static Tool> {
     let all = catalog::all();
     let s = scores(query);
-    let mut idx: Vec<usize> = (0..all.len()).filter(|&i| all[i].name != catalog::FIND_TOOLS).collect();
+    let mut idx: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i].name != catalog::FIND_TOOLS)
+        .collect();
     idx.sort_by(|a, b| s[*b].total_cmp(&s[*a]));
     let top = idx.first().map(|&i| s[i]).unwrap_or(0.0);
     let floor = (top * 0.4).max(2.5);
-    idx.into_iter().take_while(|&i| s[i] >= floor).take(max).map(|i| &all[i]).collect()
+    idx.into_iter()
+        .take_while(|&i| s[i] >= floor)
+        .take(max)
+        .map(|i| &all[i])
+        .collect()
 }
 
 #[cfg(test)]
@@ -172,7 +200,11 @@ mod tests {
         assert!(names("convert 72 fahrenheit to celsius").contains(&"convert_units"));
         assert!(names("summarize C:\\Users\\me\\Documents\\report.pdf").contains(&"pdf_to_text"));
         assert!(names("molar mass of C6H12O6").contains(&"molar_mass"));
-        assert!(names("search the web for the latest rust release").iter().any(|n| n.starts_with("web_")));
+        assert!(
+            names("search the web for the latest rust release")
+                .iter()
+                .any(|n| n.starts_with("web_"))
+        );
     }
 
     #[test]

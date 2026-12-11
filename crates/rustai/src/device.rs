@@ -5,7 +5,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, clap::ValueEnum,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Device {
     /// Intel NPU (default for dense text models).
@@ -68,7 +70,9 @@ impl DeviceMap {
         match d {
             Device::Cpu => Ok("CPU".into()),
             Device::Npu if self.npu => Ok("NPU".into()),
-            Device::Npu => anyhow::bail!("this machine's NPU is not visible to OpenVINO (run `rustai doctor`)"),
+            Device::Npu => {
+                anyhow::bail!("this machine's NPU is not visible to OpenVINO (run `rustai doctor`)")
+            }
             Device::Igpu => self
                 .igpu
                 .clone()

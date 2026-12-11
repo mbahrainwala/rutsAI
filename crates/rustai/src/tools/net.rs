@@ -45,8 +45,12 @@ impl Resolve for GuardedResolver {
         let allow = self.allow_private;
         Box::pin(async move {
             let host = name.as_str().to_string();
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let ok: Vec<SocketAddr> = addrs.into_iter().filter(|a| allow || is_public(a.ip())).collect();
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let ok: Vec<SocketAddr> = addrs
+                .into_iter()
+                .filter(|a| allow || is_public(a.ip()))
+                .collect();
             if ok.is_empty() {
                 return Err(format!("{host} resolves to a private or local address; tools may only reach the public internet").into());
             }
@@ -62,7 +66,9 @@ impl Http {
                 return attempt.error("too many redirects");
             }
             match literal_ip(attempt.url()) {
-                Some(ip) if !allow_private && !is_public(ip) => attempt.error("redirect to a private address"),
+                Some(ip) if !allow_private && !is_public(ip) => {
+                    attempt.error("redirect to a private address")
+                }
                 _ => attempt.follow(),
             }
         });
@@ -74,7 +80,10 @@ impl Http {
             .dns_resolver(Arc::new(GuardedResolver { allow_private }))
             .build()
             .expect("http client");
-        Self { client, allow_private }
+        Self {
+            client,
+            allow_private,
+        }
     }
 
     fn check_url(&self, url: &str) -> Result<reqwest::Url> {
@@ -95,7 +104,12 @@ impl Http {
         self.send(self.client.get(self.check_url(url)?), max_bytes)
     }
 
-    pub fn get_with(&self, url: &str, headers: &[(&str, &str)], max_bytes: usize) -> Result<Fetched> {
+    pub fn get_with(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+    ) -> Result<Fetched> {
         let mut rb = self.client.get(self.check_url(url)?);
         for (k, v) in headers {
             rb = rb.header(*k, *v);
@@ -116,8 +130,15 @@ impl Http {
     }
 
     /// Arbitrary request for the `http_request` tool.
-    pub fn request(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<String>) -> Result<Fetched> {
-        let m = reqwest::Method::from_bytes(method.trim().to_uppercase().as_bytes()).map_err(|_| anyhow!("invalid HTTP method '{method}'"))?;
+    pub fn request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<String>,
+    ) -> Result<Fetched> {
+        let m = reqwest::Method::from_bytes(method.trim().to_uppercase().as_bytes())
+            .map_err(|_| anyhow!("invalid HTTP method '{method}'"))?;
         let mut rb = self.client.request(m, self.check_url(url)?);
         for (k, v) in headers {
             rb = rb.header(k.as_str(), v.as_str());
@@ -129,7 +150,9 @@ impl Http {
     }
 
     fn send(&self, rb: reqwest::blocking::RequestBuilder, max_bytes: usize) -> Result<Fetched> {
-        let resp = rb.send().map_err(|e| anyhow!("request failed: {}", root_cause(&e)))?;
+        let resp = rb
+            .send()
+            .map_err(|e| anyhow!("request failed: {}", root_cause(&e)))?;
         read_limited(resp, max_bytes)
     }
 }
@@ -138,20 +161,38 @@ fn read_limited(mut resp: Response, max: usize) -> Result<Fetched> {
     use std::io::Read;
     let url = resp.url().to_string();
     let status = resp.status().as_u16();
-    let headers: Vec<(String, String)> =
-        resp.headers().iter().map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string())).collect();
-    let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let headers: Vec<(String, String)> = resp
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+        .collect();
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     if let Some(len) = resp.content_length()
         && len as usize > max
     {
-        bail!("{url} is {:.1} MB, over the {:.0} MB limit", len as f64 / 1e6, max as f64 / 1e6);
+        bail!(
+            "{url} is {:.1} MB, over the {:.0} MB limit",
+            len as f64 / 1e6,
+            max as f64 / 1e6
+        );
     }
     let mut body = Vec::new();
     (&mut resp).take(max as u64 + 1).read_to_end(&mut body)?;
     if body.len() > max {
         bail!("{url} is larger than the {:.0} MB limit", max as f64 / 1e6);
     }
-    Ok(Fetched { url, status, content_type, headers, body })
+    Ok(Fetched {
+        url,
+        status,
+        content_type,
+        headers,
+        body,
+    })
 }
 
 fn root_cause(e: &(dyn std::error::Error + 'static)) -> String {
@@ -168,7 +209,10 @@ fn literal_ip(u: &reqwest::Url) -> Option<IpAddr> {
     match u.host()? {
         url::Host::Ipv4(a) => Some(IpAddr::V4(a)),
         url::Host::Ipv6(a) => Some(IpAddr::V6(a)),
-        url::Host::Domain(d) if d.eq_ignore_ascii_case("localhost") || d.to_ascii_lowercase().ends_with(".localhost") => {
+        url::Host::Domain(d)
+            if d.eq_ignore_ascii_case("localhost")
+                || d.to_ascii_lowercase().ends_with(".localhost") =>
+        {
             Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
         }
         url::Host::Domain(_) => None,
@@ -221,7 +265,19 @@ mod tests {
         for p in ["8.8.8.8", "1.1.1.1", "2606:4700::1111"] {
             assert!(is_public(p.parse().unwrap()), "{p}");
         }
-        for p in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1"] {
+        for p in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.1.1",
+            "172.16.0.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+        ] {
             assert!(!is_public(p.parse().unwrap()), "{p}");
         }
     }
@@ -229,7 +285,13 @@ mod tests {
     #[test]
     fn blocks_local_urls() {
         let h = Http::new(false);
-        for u in ["http://127.0.0.1:11500/api/status", "http://localhost/", "http://[::1]/", "http://192.168.1.1/", "file:///c:/x"] {
+        for u in [
+            "http://127.0.0.1:11500/api/status",
+            "http://localhost/",
+            "http://[::1]/",
+            "http://192.168.1.1/",
+            "file:///c:/x",
+        ] {
             assert!(h.get(u, 1000).is_err(), "{u}");
         }
     }
