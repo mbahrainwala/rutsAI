@@ -1,0 +1,156 @@
+{
+ "chart": {
+  "prefix": "Chart Recommendation\n────────────────────\nData: ",
+  "branches": [
+   {
+    "cond": "\"over time\" || \"trend\" || \"monthly\" || \"quarterly\" || \"yearly\" || \"time series\" || \"growth\"",
+    "text": "RECOMMENDED: Line Chart\n─────────────────────\nBest for: Showing trends and changes over time\n\nSETUP:\n  1. Select data with dates/periods in column A, values in column B+\n  2. Insert → Line Chart → Line with Markers\n  3. Right-click axis → Format Axis to adjust scale\n\nALTERNATIVES:\n  - Area chart: emphasizes volume/magnitude over time\n  - Column chart: better for discrete time periods (months, quarters)\n\nFORMATTING TIPS:\n  - Add data labels for key points only (right-click series → Add Data Labels)\n  - Use a secondary axis if comparing different scales\n  - Add a trendline: right-click series → Add Trendline → Linear/Moving Average"
+   },
+   {
+    "cond": "\"share\" || \"proportion\" || \"percentage\" || \"composition\" || \"breakdown\" || \"distribution of categories\"",
+    "text": "RECOMMENDED: Pie Chart (≤6 categories) or Donut Chart\n─────────────────────────────────────────────────────\nBest for: Showing parts of a whole (100%)\n\nSETUP:\n  1. Categories in column A, values in column B\n  2. Insert → Pie Chart → 2D Pie\n  3. Click pie → Add Data Labels → check Percentage\n\nALTERNATIVES:\n  - Treemap: for many categories with hierarchies\n  - Stacked bar (100%): easier to compare across groups\n  - Waffle chart: more accessible, modern look\n\n⚠ Avoid pie charts with >6 slices — use a bar chart instead."
+   },
+   {
+    "cond": "\"compare\" || \"vs\" || \"versus\" || \"by department\" || \"by category\" || \"ranking\" || \"actual\"",
+    "text": "RECOMMENDED: Clustered Bar/Column Chart\n──────────────────────────────────────\nBest for: Comparing values across categories\n\nSETUP:\n  1. Categories in column A, series in columns B, C, etc.\n  2. Insert → Column Chart → Clustered Column\n  3. Use horizontal bar if category names are long\n\nALTERNATIVES:\n  - Stacked column: shows totals AND composition\n  - Tornado chart (back-to-back bars): for budget vs actual\n  - Lollipop chart: cleaner look, less ink\n\nFORMATTING TIPS:\n  - Sort bars by value for easier comparison\n  - Add data labels, remove gridlines\n  - Use consistent colors across reports"
+   },
+   {
+    "cond": "\"correlation\" || \"relationship\" || \"scatter\" || \"regression\" || \"x and y\" || \"two variables\"",
+    "text": "RECOMMENDED: Scatter Plot (XY Chart)\n────────────────────────────────────\nBest for: Showing relationships between two numeric variables\n\nSETUP:\n  1. X values in column A, Y values in column B\n  2. Insert → Scatter → Scatter with only Markers\n  3. Right-click data → Add Trendline → choose type\n\nTRENDLINE OPTIONS:\n  - Linear: straight-line relationship\n  - Polynomial: curved relationship\n  - Check 'Display R-squared value' to show fit quality\n\nALTERNATIVE:\n  - Bubble chart: adds a third variable as bubble size"
+   },
+   {
+    "cond": "\"heat\" || \"matrix\" || \"intensity\" || \"density\"",
+    "text": "RECOMMENDED: Conditional Formatting Heatmap\n───────────────────────────────────────────\nBest for: Spotting patterns in a table of numbers\n\nSETUP:\n  1. Select the numeric range\n  2. Home → Conditional Formatting → Color Scales\n  3. Choose Green-Yellow-Red or custom\n\nALTERNATIVE:\n  - Surface chart: for 3D continuous data\n  - Treemap: for hierarchical heatmaps"
+   },
+   {
+    "cond": "\"funnel\" || \"conversion\" || \"pipeline\" || \"stages\"",
+    "text": "RECOMMENDED: Funnel Chart\n─────────────────────────\nBest for: Showing progressive reduction (sales funnel, conversion rates)\n\nSETUP:\n  1. Stages in column A (ordered), values in column B\n  2. Insert → Funnel (Excel 2016+)\n\nALTERNATIVE (older Excel):\n  - Stacked bar chart with hidden series\n  - Use helper columns for centering"
+   },
+   {
+    "cond": "\"gantt\" || \"timeline\" || \"schedule\" || \"project\"",
+    "text": "RECOMMENDED: Stacked Bar Chart (Gantt-style)\n─────────────────────────────────────────────\nBest for: Project timelines and schedules\n\nSETUP:\n  1. Tasks in col A, Start dates in col B, Duration in col C\n  2. Insert → Stacked Bar Chart\n  3. Format first series (start dates) with no fill\n  4. Format axis: set minimum to project start date serial number\n\nTIPS:\n  - Reverse task order (chart reads bottom-up by default)\n  - Add milestones as diamond markers\n  - Consider using a dedicated tool (MS Project) for complex schedules"
+   },
+   {
+    "cond": "true",
+    "text": "CHART SELECTION GUIDE\n\nChoose based on what you want to show:\n\n  COMPARISON          → Bar/Column chart\n  TREND OVER TIME     → Line chart\n  PART OF WHOLE       → Pie/Donut (≤6 cats) or Treemap\n  RELATIONSHIP        → Scatter plot\n  DISTRIBUTION        → Histogram or Box plot\n  RANKING             → Horizontal bar chart (sorted)\n  GEOGRAPHICAL        → Map chart (Excel 365)\n  FLOW/PROCESS        → Funnel chart\n  SCHEDULE            → Gantt (stacked bar)\n  MULTIPLE DIMENSIONS → Pivot chart\n\nDescribe your specific data for a tailored recommendation."
+   }
+  ],
+  "suffix": ""
+ },
+ "conditional_format": {
+  "prefix": "Conditional Formatting Rule\n───────────────────────────\nRequest: ",
+  "branches": [
+   {
+    "cond": "\"duplicate\"",
+    "text": "HIGHLIGHT DUPLICATES\n\nMethod 1 — Built-in:\n  1. Select the range (e.g. A1:A100)\n  2. Home → Conditional Formatting → Highlight Cell Rules → Duplicate Values\n  3. Choose formatting\n\nMethod 2 — Custom formula (more control):\n  Formula: =COUNTIF($A:$A,$A1)>1\n  Apply to: =$A$1:$A$100\n\nHIGHLIGHT FIRST OCCURRENCE ONLY:\n  Formula: =COUNTIF($A$1:$A1,$A1)>1\n  (Only marks 2nd+ occurrence, leaving the first unmarked)"
+   },
+   {
+    "cond": "\"above average\" || \"below average\"",
+    "text": "HIGHLIGHT ABOVE/BELOW AVERAGE\n\nBuilt-in:\n  1. Select range → Conditional Formatting → Top/Bottom Rules\n  2. Choose 'Above Average' or 'Below Average'\n\nCustom formula:\n  Above average: =A1>AVERAGE($A$1:$A$100)\n  Below average: =A1<AVERAGE($A$1:$A$100)\n  Apply to: =$A$1:$A$100"
+   },
+   {
+    "cond": "\"traffic light\" || \"red\" || \"green\" || \"score\" || \"grade\" || \"threshold\"",
+    "text": "TRAFFIC LIGHT (3-COLOR RULES)\n\nMethod 1 — Icon Sets:\n  1. Select range → Conditional Formatting → Icon Sets → 3 Traffic Lights\n  2. Click 'Manage Rules' → Edit to set custom thresholds\n\nMethod 2 — Multiple rules (more control):\n  Select range, then create 3 rules (HIGHEST PRIORITY FIRST):\n\n  Rule 1 (Red):    =A1<60     → Red fill\n  Rule 2 (Yellow): =A1<80     → Yellow fill\n  Rule 3 (Green):  =A1>=80    → Green fill\n\n  Or use: Conditional Formatting → Color Scales → Red-Yellow-Green\n\n💡 Adjust thresholds (60, 80) to match your criteria.\nApply to: select all score cells → create rules under 'New Rule' → 'Use a formula'"
+   },
+   {
+    "cond": "\"entire row\" || \"whole row\"",
+    "text": "HIGHLIGHT ENTIRE ROW BASED ON A CELL VALUE\n\nSTEPS:\n  1. Select the ENTIRE data range (e.g. $A$1:$F$100)\n  2. Conditional Formatting → New Rule → 'Use a formula'\n  3. Formula (assuming status is in column E):\n\n     =$E1=\"Overdue\"        (highlights row if E = 'Overdue')\n     =$E1=\"Complete\"        (for a different color)\n\nKEY: Lock the column ($E) but NOT the row (1 without $)\nThis lets the formula adjust row-by-row while always checking column E.\n\nCOMMON PATTERNS:\n  =$E1=\"Overdue\"              → row is overdue\n  =$F1<TODAY()                 → due date has passed\n  =AND($E1=\"Open\",$F1<TODAY()) → open AND past due"
+   },
+   {
+    "cond": "\"alternating\" || \"zebra\" || \"stripe\" || \"banded\"",
+    "text": "ALTERNATING ROW COLORS (ZEBRA STRIPES)\n\nMethod 1 — Table (recommended):\n  Select data → Insert → Table (Ctrl+T) → check 'Banded Rows'\n\nMethod 2 — Conditional Formatting:\n  1. Select range → Conditional Formatting → New Rule → 'Use a formula'\n  2. Formula: =MOD(ROW(),2)=0\n  3. Format → Fill → choose light gray or color\n  4. Apply to: =$A$1:$Z$1000\n\nFor every 3rd row: =MOD(ROW()-1,3)=0"
+   },
+   {
+    "cond": "\"data bar\" || \"bar in cell\" || \"in-cell\"",
+    "text": "IN-CELL DATA BARS\n\nSTEPS:\n  1. Select the numeric range\n  2. Conditional Formatting → Data Bars → choose style\n  3. To customize: Manage Rules → Edit Rule\n\nTIPS:\n  - 'Show Bar Only' hides the number (good for dashboards)\n  - Negative values get a different color automatically\n  - Use solid fill for printing, gradient for screen"
+   },
+   {
+    "cond": "\"blank\" || \"empty\" || \"missing\"",
+    "text": "HIGHLIGHT BLANK/EMPTY CELLS\n\nBuilt-in:\n  Conditional Formatting → Highlight Cell Rules → More Rules\n  → Format only cells that contain → Blanks\n\nFormula-based:\n  =LEN(TRIM(A1))=0\n  (Catches truly empty cells AND cells with only spaces)"
+   },
+   {
+    "cond": "true",
+    "text": "CONDITIONAL FORMATTING QUICK REFERENCE\n\nBUILT-IN RULES (Home → Conditional Formatting):\n  Highlight Cell Rules → Greater Than, Less Than, Equal To, Text Contains\n  Top/Bottom Rules → Top 10, Above Average\n  Data Bars, Color Scales, Icon Sets\n\nCUSTOM FORMULA RULES:\n  Duplicates:      =COUNTIF($A:$A,$A1)>1\n  Entire row:      =$E1=\"value\" (lock column, not row)\n  Alternating:     =MOD(ROW(),2)=0\n  Past due:        =AND($D1<TODAY(),$E1<>\"Complete\")\n  Contains text:   =SEARCH(\"keyword\",A1)>0\n  Top 3 values:    =A1>=LARGE($A:$A,3)\n\nDescribe what you need for specific instructions."
+   }
+  ],
+  "suffix": ""
+ },
+ "pivot": {
+  "prefix": "Pivot Table Guide\n──────────────────\nScenario: STEP 1: CREATE PIVOT TABLE\n  1. Click any cell in your data\n  2. Insert → PivotTable\n  3. Choose 'New Worksheet' or 'Existing Worksheet'\n  4. Click OK\n\nSTEP 2: ARRANGE FIELDS\n  Drag fields from the Field List to these areas:\n\n",
+  "branches": [
+   {
+    "cond": "\"revenue\" || \"sales\" || \"amount\"",
+    "text": "  ROWS:     Product (or the main category)\n  COLUMNS:  Region\n  COLUMNS:  Date (Excel auto-groups into months/quarters)\n  VALUES:   Sum of Revenue\n            Count/Sum of Quantity\n  FILTERS:  Date (or use Timeline slicer)\n"
+   },
+   {
+    "cond": "true",
+    "text": "  ROWS:     Your main grouping category\n  COLUMNS:  Your secondary grouping (or leave empty)\n  VALUES:   The numbers to summarize (Sum, Count, Average)\n  FILTERS:  Fields to filter the entire pivot by\n"
+   }
+  ],
+  "suffix": "\nSTEP 3: CUSTOMIZE\n  - Change summary type: click dropdown on Values field → Value Field Settings\n    → Choose Sum, Count, Average, Max, Min, etc.\n  - Show as %: Value Field Settings → Show Values As → % of Grand Total\n  - Group dates: right-click a date → Group → choose Months/Quarters/Years\n  - Sort: click dropdown arrow on Row/Column → Sort\n  - Filter top N: click dropdown → Value Filters → Top 10\n\nSTEP 4: CALCULATED FIELDS\n  PivotTable Analyze → Fields, Items & Sets → Calculated Field\n\n  Common calculated fields:\n    Profit Margin:  =Revenue - Cost\n    Avg Price:      =Revenue / Quantity\n    Growth:         Not possible in calculated fields — use helper column\n\nSTEP 5: FORMATTING\n  - Design tab → Report Layout → Show in Tabular Form (best for exports)\n  - Design tab → Subtotals → Do Not Show Subtotals (cleaner look)\n  - Design tab → Grand Totals → On for Rows and Columns\n  - Number format: right-click values → Number Format → choose format\n\nSTEP 6: ENHANCEMENTS\n  - Add Slicer: PivotTable Analyze → Insert Slicer (visual filter buttons)\n  - Add Timeline: PivotTable Analyze → Insert Timeline (date slider)\n  - Pivot Chart: PivotTable Analyze → PivotChart\n  - Refresh: right-click → Refresh (updates when source data changes)\n\nPRO TIPS\n  - Use a Table (Ctrl+T) as source — pivot auto-includes new rows\n  - Name your pivot: PivotTable Analyze → PivotTable Name\n  - Multiple pivots can share one cache (saves memory)\n  - Use GETPIVOTDATA to reference pivot values in formulas"
+ },
+ "vba": {
+  "prefix": "VBA Macro\n─────────\nTask: HOW TO USE:\n  1. Press Alt+F11 to open VBA Editor\n  2. Insert → Module\n  3. Paste the code below\n  4. Press F5 to run, or close editor and use Alt+F8\n  5. Save as .xlsm (macro-enabled workbook)\n\nCODE:\n─────\n",
+  "branches": [
+   {
+    "cond": "\"loop\" && (\"highlight\" || \"color\")",
+    "text": "Sub HighlightCells()\n    Dim ws As Worksheet\n    Dim lastRow As Long\n    Dim i As Long\n    \n    Set ws = ActiveSheet\n    lastRow = ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row\n    \n    For i = 2 To lastRow  'Start from row 2 (skip header)\n        If ws.Cells(i, 1).Value > 100 Then  'Column A > 100\n            ws.Cells(i, 1).Interior.Color = RGB(255, 200, 200)  'Light red\n        End If\n    Next i\n    \n    MsgBox \"Done! Processed \" & lastRow - 1 & \" rows.\"\nEnd Sub"
+   },
+   {
+    "cond": "\"blank row\" || \"empty row\" || \"delete row\"",
+    "text": "Sub RemoveBlankRows()\n    Dim ws As Worksheet\n    Dim lastRow As Long\n    Dim i As Long\n    Dim deleted As Long\n    \n    Set ws = ActiveSheet\n    lastRow = ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row\n    deleted = 0\n    \n    'Loop backwards to avoid skipping rows\n    For i = lastRow To 1 Step -1\n        If Application.CountA(ws.Rows(i)) = 0 Then\n            ws.Rows(i).Delete\n            deleted = deleted + 1\n        End If\n    Next i\n    \n    MsgBox \"Deleted \" & deleted & \" blank rows.\"\nEnd Sub"
+   },
+   {
+    "cond": "\"pdf\" || \"export\"",
+    "text": "Sub ExportToPDF()\n    Dim filePath As String\n    Dim fileName As String\n    \n    fileName = Left(ThisWorkbook.Name, InStrRev(ThisWorkbook.Name, \".\") - 1)\n    filePath = ThisWorkbook.Path & \"\\\" & fileName & \"_\" & Format(Now, \"YYYYMMDD\") & \".pdf\"\n    \n    ActiveSheet.ExportAsFixedFormat _\n        Type:=xlTypePDF, _\n        FileName:=filePath, _\n        Quality:=xlQualityStandard, _\n        IncludeDocProperties:=True, _\n        OpenAfterPublish:=True\n    \n    MsgBox \"Exported to: \" & filePath\nEnd Sub"
+   },
+   {
+    "cond": "\"copy\" && (\"sheet\" || \"consolidat\")",
+    "text": "Sub ConsolidateSheets()\n    Dim ws As Worksheet\n    Dim masterWs As Worksheet\n    Dim lastRow As Long\n    Dim masterRow As Long\n    Dim headerCopied As Boolean\n    \n    'Create or clear master sheet\n    On Error Resume Next\n    Set masterWs = Worksheets(\"Consolidated\")\n    On Error GoTo 0\n    If masterWs Is Nothing Then\n        Set masterWs = Worksheets.Add(After:=Worksheets(Worksheets.Count))\n        masterWs.Name = \"Consolidated\"\n    Else\n        masterWs.Cells.Clear\n    End If\n    \n    masterRow = 1\n    headerCopied = False\n    \n    For Each ws In ThisWorkbook.Worksheets\n        If ws.Name <> \"Consolidated\" Then\n            lastRow = ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row\n            If lastRow >= 1 Then\n                If Not headerCopied Then\n                    ws.Rows(1).Copy masterWs.Rows(masterRow)\n                    masterRow = masterRow + 1\n                    headerCopied = True\n                End If\n                If lastRow >= 2 Then\n                    ws.Rows(\"2:\" & lastRow).Copy masterWs.Rows(masterRow)\n                    masterRow = masterRow + lastRow - 1\n                End If\n            End If\n        End If\n    Next ws\n    \n    masterWs.Activate\n    MsgBox \"Consolidated \" & masterRow - 1 & \" rows from all sheets.\"\nEnd Sub"
+   },
+   {
+    "cond": "\"unique\" && \"sheet\"",
+    "text": "Sub CreateSheetsFromColumn()\n    Dim ws As Worksheet\n    Dim newWs As Worksheet\n    Dim lastRow As Long\n    Dim i As Long\n    Dim val As String\n    Dim dict As Object\n    \n    Set ws = ActiveSheet\n    Set dict = CreateObject(\"Scripting.Dictionary\")\n    lastRow = ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row\n    \n    Application.ScreenUpdating = False\n    \n    For i = 2 To lastRow\n        val = CStr(ws.Cells(i, 1).Value)\n        If val <> \"\" And Not dict.Exists(val) Then\n            dict.Add val, True\n            Set newWs = Worksheets.Add(After:=Worksheets(Worksheets.Count))\n            newWs.Name = Left(val, 31)  'Sheet names max 31 chars\n            ws.Rows(1).Copy newWs.Rows(1)  'Copy header\n        End If\n    Next i\n    \n    'Copy data to respective sheets\n    For i = 2 To lastRow\n        val = CStr(ws.Cells(i, 1).Value)\n        If val <> \"\" Then\n            Set newWs = Worksheets(Left(val, 31))\n            Dim destRow As Long\n            destRow = newWs.Cells(newWs.Rows.Count, \"A\").End(xlUp).Row + 1\n            ws.Rows(i).Copy newWs.Rows(destRow)\n        End If\n    Next i\n    \n    Application.ScreenUpdating = True\n    MsgBox \"Created \" & dict.Count & \" sheets.\"\nEnd Sub"
+   },
+   {
+    "cond": "\"protect\" && \"sheet\"",
+    "text": "Sub ProtectAllSheets()\n    Dim ws As Worksheet\n    Dim pw As String\n    \n    pw = InputBox(\"Enter password (leave blank for no password):\")\n    \n    For Each ws In ThisWorkbook.Worksheets\n        ws.Protect Password:=pw, DrawingObjects:=True, Contents:=True, Scenarios:=True\n    Next ws\n    \n    MsgBox \"All \" & ThisWorkbook.Worksheets.Count & \" sheets protected.\"\nEnd Sub\n\nSub UnprotectAllSheets()\n    Dim ws As Worksheet\n    Dim pw As String\n    \n    pw = InputBox(\"Enter password:\")\n    \n    For Each ws In ThisWorkbook.Worksheets\n        ws.Unprotect Password:=pw\n    Next ws\n    \n    MsgBox \"All sheets unprotected.\"\nEnd Sub"
+   },
+   {
+    "cond": "true",
+    "text": "' Template: Loop through rows and process data\nSub ProcessData()\n    Dim ws As Worksheet\n    Dim lastRow As Long\n    Dim i As Long\n    \n    Set ws = ActiveSheet\n    lastRow = ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row\n    \n    Application.ScreenUpdating = False  'Speed up\n    \n    For i = 2 To lastRow  'Skip header\n        '--- ADD YOUR LOGIC HERE ---\n        'Example: ws.Cells(i, 3).Value = ws.Cells(i, 1).Value * ws.Cells(i, 2).Value\n    Next i\n    \n    Application.ScreenUpdating = True\n    MsgBox \"Processed \" & lastRow - 1 & \" rows.\"\nEnd Sub\n\nCOMMON VBA PATTERNS:\n  - Loop through rows: described above\n  - Copy data between sheets: use .Copy/.Paste or .Value = .Value\n  - Create sheets: Worksheets.Add\n  - File operations: Workbooks.Open, .SaveAs, .Close\n  - Message box: MsgBox \"text\"\n  - Input: InputBox(\"prompt\")\n\nDescribe your specific task for targeted code."
+   }
+  ],
+  "suffix": ""
+ },
+ "shortcuts": {
+  "prefix": "Excel Keyboard Shortcuts\n────────────────────────\n\n",
+  "branches": [
+   {
+    "cond": "all || \"nav\" || \"move\" || \"go to\"",
+    "text": "NAVIGATION\n  Ctrl+Home          Go to cell A1\n  Ctrl+End           Go to last used cell\n  Ctrl+Arrow         Jump to edge of data region\n  Ctrl+G / F5        Go To dialog\n  Ctrl+F             Find\n  Ctrl+H             Find & Replace\n  Ctrl+PageUp/Down   Switch between sheets\n  Alt+PageUp/Down    Scroll left/right\n\n"
+   },
+   {
+    "cond": "all || \"select\" || \"highlight\"",
+    "text": "SELECTION\n  Ctrl+A             Select all (or current region)\n  Ctrl+Shift+Arrow   Select to edge of data\n  Ctrl+Shift+End     Select to last used cell\n  Ctrl+Space         Select entire column\n  Shift+Space        Select entire row\n  Ctrl+Shift+L       Toggle filters\n  Ctrl+Click         Select multiple non-adjacent cells\n\n"
+   },
+   {
+    "cond": "all || \"format\" || \"bold\" || \"font\" || \"color\"",
+    "text": "FORMATTING\n  Ctrl+B             Bold\n  Ctrl+I             Italic\n  Ctrl+U             Underline\n  Ctrl+1             Format Cells dialog\n  Ctrl+Shift+$       Currency format\n  Ctrl+Shift+%       Percentage format\n  Ctrl+Shift+#       Date format\n  Ctrl+Shift+~       General format\n  Alt+H+H            Fill color\n  Alt+H+FC           Font color\n  Ctrl+Shift+&       Apply border (outline)\n  Ctrl+Shift+_       Remove border\n\n"
+   },
+   {
+    "cond": "all || \"formula\" || \"enter\" || \"sum\" || \"function\"",
+    "text": "FORMULAS\n  F2                 Edit cell\n  Tab                Accept autocomplete\n  F4                 Toggle absolute reference ($)\n  Alt+=              AutoSum\n  Ctrl+`             Show/hide formulas\n  Ctrl+Shift+Enter   Array formula (legacy)\n  F9                 Evaluate part of formula (in edit mode)\n  Ctrl+[             Trace precedents (go to source)\n  Ctrl+Shift+{       Select all precedent cells\n  Shift+F3           Insert Function dialog\n\n"
+   },
+   {
+    "cond": "all || \"data\" || \"paste\" || \"copy\" || \"insert\" || \"delete\"",
+    "text": "DATA & EDITING\n  Ctrl+C             Copy\n  Ctrl+X             Cut\n  Ctrl+V             Paste\n  Ctrl+Alt+V         Paste Special\n  Ctrl+D             Fill down\n  Ctrl+R             Fill right\n  Ctrl+Z             Undo\n  Ctrl+Y             Redo\n  Ctrl+T             Create Table\n  Ctrl+-             Delete cells/rows/columns\n  Ctrl+Shift++       Insert cells/rows/columns\n  Ctrl+;             Enter current date\n  Ctrl+Shift+;       Enter current time\n  Alt+Enter          New line in cell\n  Ctrl+Enter         Fill all selected cells with same value\n\n"
+   },
+   {
+    "cond": "all || \"file\" || \"save\" || \"print\" || \"workbook\"",
+    "text": "FILE & WORKBOOK\n  Ctrl+N             New workbook\n  Ctrl+O             Open\n  Ctrl+S             Save\n  F12                Save As\n  Ctrl+P             Print\n  Ctrl+W             Close workbook\n  Alt+F11            Open VBA Editor\n  Alt+F8             Macro dialog\n\n"
+   }
+  ],
+  "suffix": ""
+ }
+}

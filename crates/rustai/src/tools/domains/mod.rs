@@ -11,19 +11,25 @@ mod calculus;
 mod chemistry;
 mod datetime;
 mod encoding;
+mod files;
 mod finance;
 mod generate;
 mod color;
 mod data;
+mod exceldata;
 mod text;
+mod web;
 mod network;
+mod ocr;
 mod office;
 mod geometry;
 mod health;
 mod math;
 mod units;
 mod physics;
+mod pdf;
 mod probability;
+mod stocks;
 
 use super::Tool;
 
@@ -50,5 +56,10 @@ pub fn all() -> Vec<Tool> {
     v.extend(ai::tools());
     v.extend(office::tools());
     v.extend(generate::tools());
+    v.extend(exceldata::tools());
+    v.extend(web::tools());
+    v.extend(stocks::tools());
+    v.extend(files::tools());
+    v.extend(pdf::tools());
     v
 }
