@@ -38,6 +38,7 @@ There are two programs:
 4. [Chatting in the terminal](#4-chatting-in-the-terminal)
 5. [Web UI and API server](#5-web-ui-and-api-server), including [remote access and API keys](#54-remote-access-and-api-keys)
    - [5b. The `rai` client (local or remote)](#5b-the-rai-client-local-or-remote)
+   - [5c. Built-in tools](#5c-built-in-tools)
 6. [Personas](#6-personas)
 7. [Managing models](#7-managing-models)
 8. [Configuration](#8-configuration)
@@ -527,7 +528,7 @@ Linux, and `~/Library/Application Support/rustAI/rai.toml` on macOS. `RAI_CONFIG
 | `rai rm <id>` | Unload (if needed) and delete a model on the server |
 | `rai default <id>` | Set the server's default model |
 | `rai chat [-m model] [-p persona] [-r id]` | Interactive chat, saved on the server. Same `/commands` as `rustai chat`, plus `/status`. Ctrl-C stops an answer. |
-| `rai ask "question" [-m] [-p] [-t temp] [--max-tokens N] [-i image]…` | One-shot answer, not saved; `-i` attaches images (vision models) |
+| `rai ask "question" [-m] [-p] [-t temp] [--max-tokens N] [-i image]… [-f file]… [--no-tools]` | One-shot answer, not saved. `-i` attaches images (vision models); `-f` attaches documents for the tools to read (PDF, Word, Excel, PowerPoint, text, images); `--no-tools` answers without tools. Tool calls are shown as dim `⚙ name(args)` / `✓` lines. |
 | `rai history [-n 20]` | List saved conversations |
 | `rai show <id>` | Print a conversation (an id prefix works) |
 | `rai delete <id>` | Delete a conversation |
@@ -539,6 +540,56 @@ Linux, and `~/Library/Application Support/rustAI/rai.toml` on macOS. `RAI_CONFIG
 Get-Content error.log | rai ask -p coder "What is causing this error?"
 git diff | rai ask "Write a commit message for this change"
 ```
+
+```powershell
+rai ask -f .\invoice.pdf "What is the total and the due date?"
+rai ask -f .\budget.xlsx "Which category grew most?"
+```
+
+---
+
+## 5c. Built-in tools
+
+rustAI gives its models about 170 tools so they can hand off work they are bad at: exact maths,
+looking things up, and reading or writing files. They were ported from the earlier Java MCP server.
+The tools run inside the server; nothing extra needs installing.
+
+| Group | Examples |
+|---|---|
+| Maths and science | `calculate`, equation solvers, calculus, statistics, probability, geometry, physics, chemistry (`molar_mass`…), biology, astronomy, aerospace |
+| Everyday | dates and time zones, `convert_units`, finance (loans, NPV, tax…), health (BMI…), colours, number bases, hashing, UUIDs, passwords |
+| Data and text | regex, JSON/YAML/CSV, text diff and statistics, HTML→Markdown, SQL formatting, Excel formulas, token counting, chunking, test data |
+| Web (needs `network`) | `web_search`, `fetch_webpage`, `web_research`, `wikipedia_lookup`, `define_word`, `http_request`, stock quotes and portfolio analysis |
+| Files and documents | `list_directory`, `read_text_file`, `pdf_to_text`, `pdf_metadata`, `doc_to_text` (.docx .doc .odt .pptx .rtf), `doc_create`, `doc_edit`, `excel_to_text`, `excel_create`, `excel_edit`, `image_to_text` |
+
+**How it works.** Sending all 170 definitions with every message would cost tens of thousands of
+prompt tokens, so each message gets the few most relevant tools (`max_tools`), chosen by keyword
+relevance. The model can ask for others with `find_tools`. A turn can run several tool rounds
+(`max_rounds`) before the final answer. The web UI, `rai` and `rustai chat` show each call and its
+result.
+
+**PDFs and scans.** `pdf_to_text` uses PDFium, downloaded once (about 5 MB) into the data folder on
+first use. Pages without a text layer (scans, photographed documents) are rendered and run through
+OCR: on Windows the built-in Windows OCR engine (no download), on macOS/Linux the `tesseract` command
+(`brew install tesseract` / `sudo apt install tesseract-ocr`).
+
+**Choosing a model.** Tool use needs a model that is good at function calling. Qwen3-family models
+and 7B+ instruct models do well. Very small models (about 1–2B) often ignore the tools and answer
+from memory.
+
+**Security.** Tools work under the server's policy, not the model's wishes:
+
+- File tools read only inside `read_dirs` (default: your Documents, Downloads and Desktop) plus files
+  attached to the request. Secrets (`.ssh`, `.env`, key files…) and rustAI's own data are always
+  refused.
+- Files are created or edited only inside `write_dir` (default: `Documents\rustAI`). To edit a file
+  elsewhere, the tool saves the edited copy there.
+- Requests from other machines can't touch the server's files unless `remote_file_access = true`;
+  they can still attach files.
+- Web tools can't reach localhost or private network addresses (checked after DNS and on every
+  redirect) unless `allow_private_network = true`. Set `network = false` to turn internet access off.
+- `rai ask --no-tools`, or `"tool_choice": "none"` in the OpenAI API, turns tools off for one request.
+  `enabled = false` turns them off for the whole server.
 
 ---
 
@@ -609,6 +660,18 @@ repetition_penalty = 1.05
 host = "127.0.0.1"          # "0.0.0.0" to accept connections from other machines
 port = 11500
 api_key = "rai_..."         # optional; set with `rustai api-key`. Required by /v1 and /api when present.
+
+[tools]                     # see "5c. Built-in tools"
+enabled = true
+max_tools = 6               # tool definitions sent per message (~60–150 prompt tokens each)
+max_rounds = 8              # tool rounds per answer
+max_result_chars = 6000     # longer tool output is cut before the model sees it
+network = true              # web search, fetch, Wikipedia, stocks, HTTP
+allow_private_network = false
+# read_dirs = ["C:/Users/me/Documents", "D:/Projects"]   # default: Documents, Downloads, Desktop
+# write_dir = "C:/Users/me/Documents/rustAI"              # where created/edited files go
+remote_file_access = false  # let requests from other machines read/write this machine's files
+openai_api = true           # use built-in tools for /v1 requests that don't send their own `tools`
 ```
 
 **Notes:**
@@ -664,6 +727,10 @@ used `cargo install`, also run `cargo uninstall rustai`. Nothing else is changed
 | `pull`: "needs ~N GB of memory but CPU/IGPU … can use ~M GB" | The model won't fit. Pick a smaller model, or use `--device cpu` instead of `igpu`. |
 | A big CPU model is very slow, or the whole PC is | It's paging to disk: not enough *free* RAM. Close other apps, or use a smaller model. |
 | "model … is text-only; pick a vision-language model" | Only vision models (`rai models` shows `vision`) accept images. |
+| The model answers maths or file questions without calling tools | Small models (about 1–2B) rarely use tools. Use a Qwen3-family or 7B+ model. Start the server with `RUST_LOG=rustai=debug` to see which tools were offered. |
+| `pdf_to_text`: "could not install PDFium" | It's downloaded on first use, so the server needs internet access once (`[tools] network = true`). Or place `pdfium.dll` in `<data>\pdfium\8179\`. |
+| OCR: "no recognizer for your display languages" | Windows → Settings → Time & language → Language → your language → Options → add *Optical character recognition*. |
+| Build: "An Application Control policy has blocked this file" (os error 4551) | Windows Smart App Control blocks freshly built programs. Turn it off in Windows Security → App & browser control, or build on another machine. |
 | `doctor` shows no **NPU** | Install or update the Intel NPU driver. Check Device Manager → *Neural processors* → *Intel(R) AI Boost*, then reboot. |
 | `OpenVINO GenAI runtime not found` | Run `rustai setup`. |
 | `doctor` says the runtime isn't the expected version | Run `rustai setup` to upgrade. Runtime 2026.5.0 was about 20x slower on this NPU than 2026.5.1. |
