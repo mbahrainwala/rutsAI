@@ -97,7 +97,9 @@ impl Default for CpuIgpuConfig {
 impl CpuIgpuConfig {
     /// Threads CPU models run on: the configured count, or all logical cores minus two.
     pub fn cpu_threads(&self) -> u32 {
-        let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(4);
         match self.cpu_threads {
             0 => cores.saturating_sub(2).max(1),
             n => n.min(cores),

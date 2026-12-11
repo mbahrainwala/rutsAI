@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds every rustAI binary (rustai server/CLI and the rai client) in BOTH debug and release.
 
@@ -36,11 +36,11 @@ Invoke-Step 'Release build' @('build', '--workspace', '--release')
 Write-Host ''
 Write-Host 'Built binaries:' -ForegroundColor Green
 foreach ($profile in 'debug', 'release') {
-    foreach ($bin in 'rustai.exe', 'rai.exe') {
+    foreach ($bin in 'rustai.exe', 'rai.exe', 'rustaiWinservice.exe') {
         $p = Join-Path $PSScriptRoot "target\$profile\$bin"
         if (Test-Path $p) {
             $f = Get-Item $p
-            '  {0,-34} {1,7:N1} MB  {2}' -f "target\$profile\$bin", ($f.Length / 1MB), $f.LastWriteTime
+            '  {0,-42} {1,7:N1} MB  {2}' -f "target\$profile\$bin", ($f.Length / 1MB), $f.LastWriteTime
         }
     }
 }

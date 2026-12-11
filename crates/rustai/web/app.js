@@ -200,8 +200,8 @@ async function stream(body) {
   // Tool activity goes above the answer text, which streams into its own box.
   const toolsBox = document.createElement("div");
   toolsBox.className = "tools";
-  const body = document.createElement("div");
-  el.append(toolsBox, body);
+  const answerBox = document.createElement("div");
+  el.append(toolsBox, answerBox);
   const toolRows = {};
   let text = "";
   setBusy(true);
@@ -233,7 +233,7 @@ async function stream(body) {
         const ev = JSON.parse(data);
         if (ev.type === "token") {
           text += ev.text;
-          setContent(body, "assistant", text);
+          setContent(answerBox, "assistant", text);
           scrollDown();
         } else if (ev.type === "tool_call") {
           const row = document.createElement("details");

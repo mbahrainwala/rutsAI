@@ -1,4 +1,5 @@
-//! On-disk layout. Everything lives under `%LOCALAPPDATA%\rustAI` unless `RUSTAI_HOME` is set.
+//! On-disk layout. Everything lives under `%LOCALAPPDATA%\rustAI` unless `RUSTAI_HOME` is set;
+//! models can live elsewhere (e.g. a bigger drive) with `RUSTAI_MODELS`.
 
 use std::path::PathBuf;
 
@@ -7,6 +8,8 @@ use anyhow::{Context, Result};
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub home: PathBuf,
+    /// Installed models: `RUSTAI_MODELS`, or `<home>\models`.
+    models: PathBuf,
 }
 
 impl Paths {
@@ -19,7 +22,11 @@ impl Paths {
                 .join("rustAI"),
         };
         std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
-        Ok(Self { home })
+        let models = match std::env::var_os("RUSTAI_MODELS").filter(|v| !v.is_empty()) {
+            Some(m) => PathBuf::from(m),
+            None => home.join("models"),
+        };
+        Ok(Self { home, models })
     }
 
     /// Extracted OpenVINO GenAI archive (contains `runtime/`).
@@ -40,7 +47,7 @@ impl Paths {
         self.venv().join("Scripts").join("optimum-cli.exe")
     }
     pub fn models(&self) -> PathBuf {
-        self.home.join("models")
+        self.models.clone()
     }
     /// Raw HF downloads awaiting conversion.
     pub fn sources(&self) -> PathBuf {

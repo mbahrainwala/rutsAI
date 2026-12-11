@@ -147,6 +147,7 @@ pub fn run(cmd: &mut Command) -> Result<()> {
 
 pub fn doctor(paths: &Paths) -> Result<()> {
     println!("rustAI home:     {}", paths.home.display());
+    println!("Models folder:   {}", paths.models().display());
     let api = match load_api(paths) {
         Ok(a) => a,
         Err(e) => {

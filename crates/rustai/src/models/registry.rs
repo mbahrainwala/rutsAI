@@ -38,7 +38,17 @@ impl Registry {
         if !p.exists() {
             return Ok(Self::default());
         }
-        Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?)
+        let mut reg: Self = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+        // Models moved with RUSTAI_MODELS: find them in the current models folder.
+        for m in &mut reg.models {
+            if !m.path.exists() {
+                let moved = paths.models().join(&m.id);
+                if moved.exists() {
+                    m.path = moved;
+                }
+            }
+        }
+        Ok(reg)
     }
 
     pub fn save(&self, paths: &Paths) -> Result<()> {

@@ -39,6 +39,7 @@ There are two programs:
 5. [Web UI and API server](#5-web-ui-and-api-server), including [remote access and API keys](#54-remote-access-and-api-keys)
    - [5b. The `rai` client (local or remote)](#5b-the-rai-client-local-or-remote)
    - [5c. Built-in tools](#5c-built-in-tools)
+   - [5d. Running as a Windows service](#5d-running-as-a-windows-service) ([step by step](#installing-the-service-step-by-step))
 6. [Personas](#6-personas)
 7. [Managing models](#7-managing-models)
 8. [Configuration](#8-configuration)
@@ -79,6 +80,7 @@ cd rustAI
 ```
 target\debug\rustai.exe     target\release\rustai.exe
 target\debug\rai.exe        target\release\rai.exe
+target\debug\rustaiWinservice.exe   target\release\rustaiWinservice.exe
 ```
 
 | Command | Effect |
@@ -599,6 +601,128 @@ the web UI. API clients get it as a `<think>…</think>` block at the start of t
 
 ---
 
+## 5d. Running as a Windows service
+
+`rustaiWinservice.exe` runs the server (`rustai serve`) as a Windows service. It starts at boot,
+before anyone signs in, and is restarted automatically if it crashes.
+
+### Installing the service, step by step
+
+**1. Build and set up rustAI as yourself** (normal terminal), if you haven't already:
+
+```powershell
+.\build.ps1                              # builds rustai.exe, rai.exe and rustaiWinservice.exe
+.\target\release\rustai.exe setup
+.\target\release\rustai.exe pull OpenVINO/Qwen3.5-9B-int4-ov   # or any model; see section 3
+.\target\release\rustai.exe serve      # optional: check it works, then press Ctrl-C
+```
+
+**2. Copy the programs to a permanent folder.** The service runs them from where they were
+installed. Don't install from `target\release`: while the service runs, its files are locked and the
+next build would fail. In an **administrator** PowerShell (right-click *Windows PowerShell* →
+*Run as administrator*), from the rustAI folder:
+
+```powershell
+New-Item -ItemType Directory -Force "C:\Program Files\rustAI" | Out-Null
+Copy-Item .\target\release\rustai.exe, .\target\release\rustaiWinservice.exe "C:\Program Files\rustAI\"
+cd "C:\Program Files\rustAI"
+```
+
+`rustai.exe` and `rustaiWinservice.exe` must be in the same folder (or pass `--rustai <path>`).
+
+**3. Install and start the service** in the same administrator terminal:
+
+```powershell
+.\rustaiWinservice.exe install --home "$env:LOCALAPPDATA\rustAI"
+```
+
+`$env:LOCALAPPDATA` expands to *your* folder, so the service uses your models, settings and chats.
+Add `--models D:\AI\models` if you use `RUSTAI_MODELS`. Add `--port`/`--host` to override
+`config.toml`. All options are listed below. It prints where everything is, then:
+`Service is running.`
+
+**4. Check it works:**
+
+```powershell
+.\rustaiWinservice.exe status           # should say: Running
+Get-Service rustaiWinservice             # or look for "rustAI server" in services.msc
+Start-Process http://127.0.0.1:11500     # the web UI (use your port if you changed it)
+Get-Content "$env:LOCALAPPDATA\rustAI\logs\service.log" -Tail 20
+```
+
+The first chat after a start loads the model, which can take a while; later ones are fast.
+
+**5. (Optional) Reach it from other computers:** install with `--host 0.0.0.0`, set an API key
+(`rustai api-key`, see [5.4](#54-remote-access-and-api-keys)), restart the service, and allow the
+port through the firewall:
+
+```powershell
+New-NetFirewallRule -DisplayName "rustAI" -Direction Inbound -Protocol TCP -LocalPort 11500 -Action Allow -Profile Private
+```
+
+**Updating to a new build:**
+
+```powershell
+.\build.ps1                                                   # normal terminal, in the rustAI folder
+# then, in an administrator terminal:
+cd "C:\Program Files\rustAI"
+.\rustaiWinservice.exe stop
+Copy-Item D:\path\to\rustAI\target\release\rustai.exe, D:\path\to\rustAI\target\release\rustaiWinservice.exe .
+.\rustaiWinservice.exe start
+```
+
+Settings changed in `config.toml` take effect after `rustaiWinservice stop` / `start`.
+
+**Removing it:** `.\rustaiWinservice.exe uninstall` (administrator) stops and removes the service.
+Your models, settings and chats stay. Then delete `C:\Program Files\rustAI` if you like.
+
+### Service commands
+
+All of these need an administrator terminal except `status`:
+
+```powershell
+rustaiWinservice install [options]       # register it (starts at boot) and start it now
+rustaiWinservice status                  # Running / Stopped, command line, account, log file
+rustaiWinservice stop
+rustaiWinservice start
+rustaiWinservice uninstall               # stop and remove; models, settings and chats stay
+```
+
+You can also start, stop or disable it in *Services* (`services.msc`) as **rustAI server**.
+
+`install` options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--port N` / `--host H` | `[server]` in `config.toml` | Where the server listens. Use `--host 0.0.0.0` (and an API key) for other machines. |
+| `--home DIR` | `RUSTAI_HOME`, else your `%LOCALAPPDATA%\rustAI` | Data folder: settings, chats, runtime |
+| `--models DIR` | `RUSTAI_MODELS` if set, else `<home>\models` | Models folder |
+| `--rustai PATH` | `rustai.exe` next to `rustaiWinservice.exe` | Server program |
+| `--account .\me --password …` | LocalSystem | Windows account the service runs as |
+| `--no-start` | | Register only |
+| `--name NAME` | `rustaiWinservice` | Service name, to install several (e.g. on different ports) |
+
+The folders are fixed when you install. By default the service uses the data folder of the person
+who installed it, so it sees the same models, settings and chats as `rustai chat`.
+
+**Logs.** The server's output goes to `<home>\logs\service.log`. It rolls over to
+`service.old.log` at 10 MB.
+
+**Things that differ when running as a service:**
+
+- Under the default **LocalSystem** account, "your Documents/Downloads/Desktop" means the system
+  account's folders. Set `read_dirs` and `write_dir` under `[tools]` in `config.toml` so the file
+  tools use your folders, or install with `--account` to run as you.
+- `HF_TOKEN` from your user environment isn't visible to the service. Pull gated models as yourself
+  with `rustai pull` (or `rai pull` with a machine-wide `HF_TOKEN`).
+- Stopping the service ends any answer in progress. Saved chats are not affected.
+- Only one program can use a port. Stop the service before running `rustai serve` by hand on the
+  same port, or give one of them another port.
+
+On macOS/Linux, run `rustai serve` under launchd or systemd instead.
+
+---
+
 ## 6. Personas
 
 A persona is a named system prompt. Three come built in:
@@ -695,6 +819,7 @@ openai_api = true           # use built-in tools for /v1 requests that don't sen
 | Variable | Purpose |
 |---|---|
 | `RUSTAI_HOME` | Use a different data folder instead of `%LOCALAPPDATA%\rustAI` |
+| `RUSTAI_MODELS` | Keep models in another folder (e.g. a bigger drive) instead of `<home>\models` |
 | `HF_TOKEN` | Hugging Face token for gated or private repos |
 | `RUST_LOG` | Logging level, e.g. `RUST_LOG=info` or `RUST_LOG=rustai=debug` |
 | `RUSTAI_API_KEY` | Server API key; overrides `[server] api_key` |
@@ -710,16 +835,29 @@ Everything lives in `%LOCALAPPDATA%\rustAI`, or in `RUSTAI_HOME` if you set it:
 |---|---|
 | `runtime\` | OpenVINO GenAI runtime |
 | `venv\` | Python conversion tools |
-| `models\<id>\` | Converted models |
+| `models\<id>\` | Converted models (or `RUSTAI_MODELS\<id>\` if set) |
 | `models.json` | Model registry |
 | `sources\` | Original downloads, kept only with `--keep-source` |
 | `npu-cache\` | Compiled NPU blobs; safe to delete, they are rebuilt on the next load |
 | `rustai.db` | Conversations, messages, personas (SQLite) |
 | `config.toml` | Settings |
 
+**Moving models to another drive.** Set `RUSTAI_MODELS` once (for your user, and pass
+`--models` when installing the service):
+
+```powershell
+[Environment]::SetEnvironmentVariable("RUSTAI_MODELS", "D:\AI\models", "User")
+```
+
+New downloads go to that folder. Models already installed keep working where they are. To move them,
+stop rustAI and move each `models\<id>` folder into the new folder; rustAI finds them there by id.
+`rustai doctor` shows the models folder in use. `models.json`, settings and chats stay in the data
+folder.
+
 The `rai` client stores only its server profiles, in `rai.toml` (see [5b](#5b-the-rai-client-local-or-remote)).
 
-**To uninstall**, delete the `%LOCALAPPDATA%\rustAI` folder and the `rustAI` source folder. If you
+**To uninstall**, run `rustaiWinservice uninstall` if you installed the service, then delete the
+`%LOCALAPPDATA%\rustAI` folder (and your `RUSTAI_MODELS` folder, if set) and the `rustAI` source folder. If you
 used `cargo install`, also run `cargo uninstall rustai`. Nothing else is changed on the system.
 
 **Backing up** `rustai.db` keeps all your conversations and personas.
