@@ -140,18 +140,67 @@ async function loadState() {
   }
 }
 
+// Destructive buttons need a second click within a few seconds ("Delete?") instead of a modal dialog.
+function confirmClick(btn, action, label = "Delete?") {
+  btn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!btn.classList.contains("confirm")) {
+      btn.dataset.label = btn.textContent;
+      btn.textContent = label;
+      btn.classList.add("confirm");
+      btn._timer = setTimeout(() => {
+        btn.textContent = btn.dataset.label;
+        btn.classList.remove("confirm");
+      }, 4000);
+      return;
+    }
+    clearTimeout(btn._timer);
+    btn.classList.remove("confirm");
+    btn.textContent = btn.dataset.label;
+    btn.disabled = true;
+    try {
+      await action();
+    } catch (err) {
+      $("status").textContent = `Error: ${err.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+async function deleteConversation(id) {
+  await api(`/api/conversations/${id}`, { method: "DELETE" });
+  if (state.conv?.id === id) {
+    history.replaceState(null, "", "#");
+    await openConversation(null);
+  } else {
+    await loadConversations();
+  }
+}
+
 async function loadConversations() {
   const list = await api("/api/conversations");
+  state.conversations = list;
   const nav = $("conversations");
   nav.innerHTML = "";
   for (const c of list) {
+    const row = document.createElement("div");
+    row.className = "conv-row" + (state.conv?.id === c.id ? " active" : "");
     const a = document.createElement("a");
     a.href = `#${c.id}`;
     a.textContent = c.title;
     a.title = `${c.title} · ${c.model}`;
-    if (state.conv?.id === c.id) a.className = "active";
-    nav.appendChild(a);
+    const del = document.createElement("button");
+    del.className = "conv-del";
+    del.textContent = "🗑";
+    del.title = "Delete this chat";
+    del.setAttribute("aria-label", `Delete chat: ${c.title}`);
+    confirmClick(del, () => deleteConversation(c.id));
+    row.append(a, del);
+    nav.appendChild(row);
   }
+  $("delete-all").hidden = list.length === 0;
 }
 
 async function openConversation(id) {
@@ -312,12 +361,20 @@ $("new-chat").addEventListener("click", () => {
   history.replaceState(null, "", "#");
   openConversation(null);
 });
-$("delete").addEventListener("click", async () => {
-  if (!state.conv) return;
-  await api(`/api/conversations/${state.conv.id}`, { method: "DELETE" });
-  history.replaceState(null, "", "#");
-  openConversation(null);
+confirmClick($("delete"), async () => {
+  if (state.conv) await deleteConversation(state.conv.id);
 });
+confirmClick(
+  $("delete-all"),
+  async () => {
+    const list = state.conversations || (await api("/api/conversations"));
+    for (const c of list) await api(`/api/conversations/${c.id}`, { method: "DELETE" });
+    history.replaceState(null, "", "#");
+    await openConversation(null);
+    $("status").textContent = `Deleted ${list.length} chat${list.length === 1 ? "" : "s"}.`;
+  },
+  "Click again to delete ALL chats",
+);
 $("title").addEventListener("change", async () => {
   if (state.conv) {
     await api(`/api/conversations/${state.conv.id}`, { method: "PATCH", body: { title: $("title").value } });

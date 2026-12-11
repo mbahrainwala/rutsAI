@@ -2,6 +2,7 @@
 
 mod client;
 mod config;
+mod spinner;
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -653,9 +654,14 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
     let mut usage = Value::Null;
     let mut err = None;
     STREAMING.store(true, Ordering::Relaxed);
+    let spinner = spinner::Spinner::start("thinking…");
     let res = c.stream("/v1/chat/completions", &body, &CANCEL, |ev| {
+        spinner.stop();
         match ev {
-            Sse::Comment(note) => eprintln!("{}", comment_line(&note)),
+            Sse::Comment(note) => {
+                eprintln!("{}", comment_line(&note));
+                spinner.resume("working…");
+            }
             Sse::Data(d) if d == "[DONE]" => return Ok(false),
             Sse::Data(d) => {
                 let v: Value = serde_json::from_str(&d)?;
@@ -670,6 +676,7 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
                     first.get_or_insert(start.elapsed().as_secs_f32());
                     print!("{}", style_think(t, &mut thinking));
                     std::io::stdout().flush().ok();
+                    spinner.idle();
                 }
                 if !v["usage"].is_null() {
                     usage = v["usage"].clone();
@@ -678,6 +685,7 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
         }
         Ok(true)
     });
+    drop(spinner);
     STREAMING.store(false, Ordering::Relaxed);
     println!();
     res?;
@@ -734,9 +742,10 @@ fn repl(
         s(&conv["persona"])
     );
 
-    let mut rl = rustyline::DefaultEditor::new()?;
+    let mut rl = rustyline::Editor::<PromptColor, rustyline::history::DefaultHistory>::new()?;
+    rl.set_helper(Some(PromptColor));
     loop {
-        let line = match rl.readline("\x1b[1;34myou>\x1b[0m ") {
+        let line = match rl.readline("you> ") {
             Ok(l) => l,
             Err(
                 rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof,
@@ -831,6 +840,7 @@ fn repl(
         STREAMING.store(true, Ordering::Relaxed);
         let mut stats = Value::Null;
         let mut thinking = false;
+        let spinner = spinner::Spinner::start("thinking…");
         let res = c.stream(
             &format!("/api/conversations/{id}/messages"),
             &body,
@@ -838,14 +848,25 @@ fn repl(
             |ev| {
                 let Sse::Data(d) = ev else { return Ok(true) };
                 let v: Value = serde_json::from_str(&d)?;
+                spinner.stop();
                 match v["type"].as_str() {
                     Some("token") => {
                         print!("{}", style_think(s(&v["text"]), &mut thinking));
                         std::io::stdout().flush().ok();
+                        spinner.idle();
                     }
-                    Some("status") => eprint!("\x1b[2m[{}]\x1b[0m ", s(&v["text"])),
-                    Some("tool_call") => eprintln!("{}", tool_call_line(&v)),
-                    Some("tool_result") => eprintln!("{}", tool_result_line(&v)),
+                    Some("status") => {
+                        eprint!("\x1b[2m[{}]\x1b[0m ", s(&v["text"]));
+                        spinner.resume("thinking…");
+                    }
+                    Some("tool_call") => {
+                        eprintln!("{}", tool_call_line(&v));
+                        spinner.resume("running tool…");
+                    }
+                    Some("tool_result") => {
+                        eprintln!("{}", tool_result_line(&v));
+                        spinner.resume("thinking…");
+                    }
                     Some("error") => println!("\n\x1b[31m{}\x1b[0m", s(&v["text"])),
                     Some("done") => {
                         stats = v["stats"].clone();
@@ -856,6 +877,7 @@ fn repl(
                 Ok(true)
             },
         );
+        drop(spinner);
         STREAMING.store(false, Ordering::Relaxed);
         println!();
         match res {
@@ -1094,3 +1116,30 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     }
     out
 }
+
+/// Colors the REPL prompt. The color is applied here rather than embedded in
+/// the prompt string so rustyline measures the prompt's visible width and
+/// places the cursor right after it.
+struct PromptColor;
+
+impl rustyline::highlight::Highlighter for PromptColor {
+    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
+        &'s self,
+        prompt: &'p str,
+        _default: bool,
+    ) -> std::borrow::Cow<'b, str> {
+        let body = prompt.trim_end();
+        std::borrow::Cow::Owned(format!(
+            "\x1b[1;34m{body}\x1b[0m{}",
+            &prompt[body.len()..]
+        ))
+    }
+}
+impl rustyline::completion::Completer for PromptColor {
+    type Candidate = String;
+}
+impl rustyline::hint::Hinter for PromptColor {
+    type Hint = String;
+}
+impl rustyline::validate::Validator for PromptColor {}
+impl rustyline::Helper for PromptColor {}

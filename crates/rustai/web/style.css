@@ -17,9 +17,16 @@ button:disabled { opacity: .5; cursor: default; }
 .brand { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 8px; }
 .badge { font-size: 11px; font-weight: 600; background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 2px 6px; }
 #conversations { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-#conversations a { padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#conversations a:hover { background: var(--bg); }
-#conversations a.active { background: var(--user); }
+#conversations { flex: 1; }
+.conv-row { display: flex; align-items: center; border-radius: 8px; }
+.conv-row:hover { background: var(--bg); }
+.conv-row.active { background: var(--user); }
+.conv-row a { flex: 1; min-width: 0; padding: 8px 10px; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-del { border: none; background: none; padding: 4px 8px; opacity: 0; font-size: 13px; }
+.conv-row:hover .conv-del, .conv-row.active .conv-del, .conv-del:focus-visible, .conv-del.confirm { opacity: 1; }
+button.confirm { background: #c0392b; border-color: #c0392b; color: #fff; opacity: 1; }
+#delete-all { font-size: 13px; color: var(--muted); }
+#delete-all.confirm { color: #fff; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
 header label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }

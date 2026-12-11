@@ -366,8 +366,11 @@ at a time; other requests queue.
 
 Open **http://127.0.0.1:11500** in a browser.
 
-- **Left sidebar:** conversations. **+ New chat** starts one.
+- **Left sidebar:** conversations. **+ New chat** starts one. Hover a chat and click its 🗑 to
+  delete it. **Delete all chats** at the bottom removes every saved chat.
 - **Header:** edit the title, and choose the model and persona for the current conversation. 🗑 deletes it.
+- **Deleting asks twice:** the first click turns the button red ("Delete?"); click again within 4
+  seconds to delete. Deleted chats can't be recovered, in the web UI, `rai` or `rustai chat`.
 - **Composer:** **Enter** sends, **Shift+Enter** adds a new line. **Stop** cancels an answer; the
   partial reply is saved. **↻** regenerates the last answer.
 - **Status line:** model loading progress, tokens/sec and time to first token.

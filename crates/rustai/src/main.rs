@@ -10,6 +10,7 @@ mod models;
 mod paths;
 mod runtime;
 mod server;
+mod spinner;
 mod tools;
 
 use std::io::Write;
@@ -385,14 +386,24 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
     // Whether the cursor is at the start of a line (tool lines go on their own lines).
     let mut at_line_start = true;
     let mut thinking = false;
+    let spinner = spinner::Spinner::start("thinking…");
     while let Some(ev) = events.blocking_recv() {
+        spinner.stop();
         match ev {
-            Event::Status(s) => eprintln!("\x1b[2m{s}\x1b[0m"),
+            Event::Status(s) => {
+                if !at_line_start {
+                    println!();
+                }
+                eprintln!("\x1b[2m{s}\x1b[0m");
+                at_line_start = true;
+                spinner.resume("thinking…");
+            }
             Event::Token(t) => {
                 text.push_str(&t);
                 print!("{}", style_think(&t, &mut thinking));
                 out.flush().ok();
                 at_line_start = t.ends_with('\n');
+                spinner.idle();
             }
             Event::ToolCall(c) => {
                 if !at_line_start {
@@ -404,6 +415,7 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
                     compact_args(&c.function.arguments)
                 );
                 at_line_start = true;
+                spinner.resume("running tool…");
             }
             Event::ToolResult { ok, output, .. } => {
                 let first: String = output
@@ -422,6 +434,7 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
                     "\x1b[{}m  ↳ {first}{more}\x1b[0m",
                     if ok { "2" } else { "33" }
                 );
+                spinner.resume("thinking…");
             }
             Event::ClientToolCalls(_) => {}
             Event::Done(s) => {
@@ -434,6 +447,7 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
             }
         }
     }
+    drop(spinner);
     *CURRENT.lock().unwrap() = None;
     println!();
     result.map(|s| (text, s))
@@ -513,9 +527,10 @@ fn repl(
         println!("\x1b[1m{}>\x1b[0m {}", m.role, m.content);
     }
 
-    let mut rl = rustyline::DefaultEditor::new()?;
+    let mut rl = rustyline::Editor::<PromptColor, rustyline::history::DefaultHistory>::new()?;
+    rl.set_helper(Some(PromptColor));
     loop {
-        let line = match rl.readline("\x1b[1;34myou>\x1b[0m ") {
+        let line = match rl.readline("you> ") {
             Ok(l) => l,
             Err(
                 rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof,
@@ -668,3 +683,30 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     }
     out
 }
+
+/// Colors the REPL prompt. The color is applied here rather than embedded in
+/// the prompt string so rustyline measures the prompt's visible width and
+/// places the cursor right after it.
+struct PromptColor;
+
+impl rustyline::highlight::Highlighter for PromptColor {
+    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
+        &'s self,
+        prompt: &'p str,
+        _default: bool,
+    ) -> std::borrow::Cow<'b, str> {
+        let body = prompt.trim_end();
+        std::borrow::Cow::Owned(format!(
+            "\x1b[1;34m{body}\x1b[0m{}",
+            &prompt[body.len()..]
+        ))
+    }
+}
+impl rustyline::completion::Completer for PromptColor {
+    type Candidate = String;
+}
+impl rustyline::hint::Hinter for PromptColor {
+    type Hint = String;
+}
+impl rustyline::validate::Validator for PromptColor {}
+impl rustyline::Helper for PromptColor {}
