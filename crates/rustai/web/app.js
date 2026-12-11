@@ -85,8 +85,23 @@ function renderMessage(role, content, meta) {
   return el;
 }
 function setContent(el, role, content) {
-  if (role === "user") el.textContent = content;
-  else el.innerHTML = markdown(content);
+  if (role === "user") {
+    el.textContent = content;
+    return;
+  }
+  // Reasoning models wrap their thinking in <think>…</think>: show it folded, apart from the answer.
+  const t = content.trimStart();
+  if (t.startsWith("<think>")) {
+    const end = t.indexOf("</think>");
+    const thought = (end < 0 ? t.slice(7) : t.slice(7, end)).trim();
+    const answer = end < 0 ? "" : t.slice(end + 8);
+    const open = el.querySelector("details.think")?.open ? " open" : "";
+    el.innerHTML =
+      `<details class="think"${open}><summary>${end < 0 ? "Thinking…" : "Reasoning"}</summary><div>${escapeHtml(thought).replace(/\n/g, "<br>")}</div></details>` +
+      markdown(answer);
+  } else {
+    el.innerHTML = markdown(content);
+  }
 }
 function scrollDown() {
   const m = $("messages");

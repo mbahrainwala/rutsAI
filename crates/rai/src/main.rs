@@ -648,6 +648,7 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
     }
 
     let start = Instant::now();
+    let mut thinking = false;
     let mut first: Option<f32> = None;
     let mut usage = Value::Null;
     let mut err = None;
@@ -667,7 +668,7 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
                     .filter(|t| !t.is_empty())
                 {
                     first.get_or_insert(start.elapsed().as_secs_f32());
-                    print!("{t}");
+                    print!("{}", style_think(t, &mut thinking));
                     std::io::stdout().flush().ok();
                 }
                 if !v["usage"].is_null() {
@@ -829,6 +830,7 @@ fn repl(
         CANCEL.store(false, Ordering::Relaxed);
         STREAMING.store(true, Ordering::Relaxed);
         let mut stats = Value::Null;
+        let mut thinking = false;
         let res = c.stream(
             &format!("/api/conversations/{id}/messages"),
             &body,
@@ -838,7 +840,7 @@ fn repl(
                 let v: Value = serde_json::from_str(&d)?;
                 match v["type"].as_str() {
                     Some("token") => {
-                        print!("{}", s(&v["text"]));
+                        print!("{}", style_think(s(&v["text"]), &mut thinking));
                         std::io::stdout().flush().ok();
                     }
                     Some("status") => eprint!("\x1b[2m[{}]\x1b[0m ", s(&v["text"])),
@@ -955,12 +957,17 @@ fn tool_call_line(v: &Value) -> String {
 
 fn tool_result_line(v: &Value) -> String {
     let ok = v["ok"].as_bool().unwrap_or(true);
-    let text = v["summary"]
-        .as_str()
-        .or(v["output"].as_str())
-        .unwrap_or("")
+    let body = v["summary"].as_str().or(v["output"].as_str()).unwrap_or("");
+    let lines: Vec<&str> = body
         .lines()
-        .find(|l| !l.trim().is_empty() && !l.chars().all(|c| c == '─' || c == '-'))
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.chars().all(|c| c == '─' || c == '-'))
+        .collect();
+    let text = lines
+        .iter()
+        .find(|l| l.to_lowercase().starts_with("result") || l.to_lowercase().starts_with("answer"))
+        .or(lines.first())
+        .copied()
         .unwrap_or("")
         .chars()
         .take(100)
@@ -1056,4 +1063,34 @@ fn enc(seg: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// Dim the model's reasoning (`<think>…</think>`) so the answer stands out. `thinking` carries
+/// the state across streamed chunks; the tags themselves are dropped.
+fn style_think(chunk: &str, thinking: &mut bool) -> String {
+    let mut out = String::new();
+    let mut rest = chunk;
+    loop {
+        let tag = if *thinking { "</think>" } else { "<think>" };
+        let (seg, next) = match rest.find(tag) {
+            Some(i) => (&rest[..i], Some(&rest[i + tag.len()..])),
+            None => (rest, None),
+        };
+        if !seg.is_empty() {
+            if *thinking {
+                out += &format!("\x1b[2m{seg}\x1b[0m");
+            } else {
+                out += seg;
+            }
+        }
+        let Some(next) = next else { break };
+        *thinking = !*thinking;
+        if *thinking {
+            out += "\x1b[2m(thinking)\x1b[0m\n";
+        } else {
+            out += "\n";
+        }
+        rest = next.trim_start_matches('\n');
+    }
+    out
 }

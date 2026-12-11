@@ -151,6 +151,7 @@ fn run(
     slot: &Mutex<Option<(String, Device)>>,
 ) {
     let mut loaded: Option<((String, Device), Pipeline)> = None;
+    let mut opens_think = false;
     let set_slot =
         |v: Option<(String, Device)>| *slot.lock().unwrap_or_else(|e| e.into_inner()) = v;
     for job in rx {
@@ -197,6 +198,7 @@ fn run(
                     let _ = job
                         .events
                         .send(Event::Status(format!("Model ready ({secs:.1}s)")));
+                    opens_think = template_opens_think(&t.model_dir);
                     loaded = Some((key.clone(), p));
                     set_slot(Some(key));
                 }
@@ -207,19 +209,60 @@ fn run(
             }
         }
         let (_, pipe) = loaded.as_mut().expect("model loaded");
+        // Templates that open the reasoning block in the prompt make the model's output start
+        // inside it; restore the opening tag so the reply is a well-formed <think>…</think>.
+        let mut open_tag = opens_think;
         let res: Result<GenStats> = pipe.generate(
             &job.messages,
             &job.images,
             job.tools.as_deref(),
             &job.params,
             &mut |chunk| {
-                !job.cancel.load(Ordering::Relaxed)
-                    && job.events.send(Event::Token(chunk.to_string())).is_ok()
+                let text = if std::mem::take(&mut open_tag) {
+                    format!("<think>\n{}", chunk.trim_start_matches("<think>"))
+                } else {
+                    chunk.to_string()
+                };
+                !job.cancel.load(Ordering::Relaxed) && job.events.send(Event::Token(text)).is_ok()
             },
         );
         let _ = job.events.send(match res {
             Ok(stats) => Event::Done(stats),
             Err(e) => Event::Error(format!("{e:#}")),
         });
+    }
+}
+
+/// Whether the model's chat template ends its generation prompt with an opened `<think>` block
+/// (Qwen3.5 and later), so the model's output begins mid-reasoning without the opening tag.
+/// Templates that only write `<think>\n\n</think>` to switch thinking off don't count.
+pub fn template_opens_think(model_dir: &std::path::Path) -> bool {
+    let template = std::fs::read_to_string(model_dir.join("chat_template.jinja"))
+        .ok()
+        .or_else(|| {
+            let cfg = std::fs::read_to_string(model_dir.join("tokenizer_config.json")).ok()?;
+            let v: serde_json::Value = serde_json::from_str(&cfg).ok()?;
+            v["chat_template"].as_str().map(str::to_string)
+        });
+    opens_think(template.as_deref().unwrap_or(""))
+}
+
+fn opens_think(template: &str) -> bool {
+    let Some(at) = template.rfind("add_generation_prompt") else {
+        return false;
+    };
+    let prompt = &template[at..];
+    prompt.contains(r"'<think>\n'") || prompt.contains(r#""<think>\n""#)
+}
+
+#[cfg(test)]
+mod think_tests {
+    #[test]
+    fn detects_opened_think() {
+        let qwen35 = r"{%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}{%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- else %}{{- '<think>\n' }}{%- endif %}{%- endif %}";
+        let qwen3 = r"{%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}{%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- endif %}{%- endif %}";
+        assert!(super::opens_think(qwen35));
+        assert!(!super::opens_think(qwen3));
+        assert!(!super::opens_think(""));
     }
 }

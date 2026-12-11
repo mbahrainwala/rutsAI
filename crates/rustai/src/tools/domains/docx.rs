@@ -307,15 +307,25 @@ fn table_md(t: Node, cx: &DocxCtx) -> String {
         .map(|r| {
             r.children()
                 .filter(|c| c.tag_name().name() == "tc")
-                .map(|c| {
-                    c.descendants()
+                .flat_map(|c| {
+                    let text = c
+                        .descendants()
                         .filter(|p| p.tag_name().name() == "p")
                         .map(|p| para_text(p, cx, true))
                         .filter(|s| !s.trim().is_empty())
                         .collect::<Vec<_>>()
                         .join(" / ")
                         .replace('|', "\\|")
-                        .replace('\n', " ")
+                        .replace('\n', " ");
+                    // A cell spanning N columns becomes its text plus N-1 empty cells, so later
+                    // values stay under their headers.
+                    let span = child(c, "tcPr")
+                        .and_then(|p| child(p, "gridSpan"))
+                        .and_then(|g| attr(g, "val"))
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .unwrap_or(1)
+                        .clamp(1, 50);
+                    std::iter::once(text).chain(std::iter::repeat_n(String::new(), span - 1))
                 })
                 .collect()
         })
@@ -2594,6 +2604,7 @@ mod tests {
         let p = path.to_string_lossy().to_string();
         let t = doc_to_text(&ctx, &Args::of(json!({"source": p}))).unwrap();
         for want in [
+            "| South |  |",
             "# Quarterly Report",
             "## Results",
             "**bold**",

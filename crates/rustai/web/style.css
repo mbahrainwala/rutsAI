@@ -39,6 +39,9 @@ header select { background: var(--bg); border: 1px solid var(--border); border-r
 .msg .tool.failed { color: #c0392b; }
 .msg .tool pre { max-height: 240px; overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 4px 0 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.msg details.think { color: var(--muted); font-size: 13px; margin-bottom: 8px; border-left: 2px solid var(--code); padding-left: 8px; }
+.msg details.think summary { cursor: pointer; }
+.msg details.think div { max-height: 300px; overflow: auto; margin-top: 4px; }
 .msg .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .msg pre { background: var(--code); padding: 12px; border-radius: 8px; overflow-x: auto; }
 .msg code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }

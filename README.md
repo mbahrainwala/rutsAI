@@ -573,9 +573,14 @@ first use. Pages without a text layer (scans, photographed documents) are render
 OCR: on Windows the built-in Windows OCR engine (no download), on macOS/Linux the `tesseract` command
 (`brew install tesseract` / `sudo apt install tesseract-ocr`).
 
-**Choosing a model.** Tool use needs a model that is good at function calling. Qwen3-family models
-and 7B+ instruct models do well. Very small models (about 1–2B) often ignore the tools and answer
-from memory.
+**Choosing a model.** Tool use needs a model that is good at function calling.
+`OpenVINO/Qwen3.5-9B-int4-ov` (6.3 GB, CPU) is tested and uses the tools reliably, and other
+Qwen3-family and 7B+ instruct models do well too. Very small models (about 1–2B, e.g.
+Qwen2.5-1.5B) usually ignore the tools and answer from memory, often wrongly.
+
+**Reasoning.** Models that think before answering (Qwen3.5, Qwen3.8…) show their reasoning
+separately from the answer: dimmed in `rustai chat` and `rai`, and folded under "Reasoning" in
+the web UI. API clients get it as a `<think>…</think>` block at the start of the content.
 
 **Security.** Tools work under the server's policy, not the model's wishes:
 

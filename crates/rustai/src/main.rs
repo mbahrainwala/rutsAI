@@ -384,12 +384,13 @@ fn print_stream(req: engine::worker::Request) -> Result<(String, GenStats)> {
     let mut out = std::io::stdout();
     // Whether the cursor is at the start of a line (tool lines go on their own lines).
     let mut at_line_start = true;
+    let mut thinking = false;
     while let Some(ev) = events.blocking_recv() {
         match ev {
             Event::Status(s) => eprintln!("\x1b[2m{s}\x1b[0m"),
             Event::Token(t) => {
                 text.push_str(&t);
-                print!("{t}");
+                print!("{}", style_think(&t, &mut thinking));
                 out.flush().ok();
                 at_line_start = t.ends_with('\n');
             }
@@ -636,4 +637,34 @@ fn repl(
         }
     }
     Ok(())
+}
+
+/// Dim the model's reasoning (`<think>…</think>`) so the answer stands out. `thinking` carries
+/// the state across streamed chunks; the tags themselves are dropped.
+fn style_think(chunk: &str, thinking: &mut bool) -> String {
+    let mut out = String::new();
+    let mut rest = chunk;
+    loop {
+        let tag = if *thinking { "</think>" } else { "<think>" };
+        let (seg, next) = match rest.find(tag) {
+            Some(i) => (&rest[..i], Some(&rest[i + tag.len()..])),
+            None => (rest, None),
+        };
+        if !seg.is_empty() {
+            if *thinking {
+                out += &format!("\x1b[2m{seg}\x1b[0m");
+            } else {
+                out += seg;
+            }
+        }
+        let Some(next) = next else { break };
+        *thinking = !*thinking;
+        if *thinking {
+            out += "\x1b[2m(thinking)\x1b[0m\n";
+        } else {
+            out += "\n";
+        }
+        rest = next.trim_start_matches('\n');
+    }
+    out
 }
