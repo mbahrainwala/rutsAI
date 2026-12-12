@@ -5,6 +5,7 @@ pub mod hub;
 pub mod registry;
 pub mod draft;
 pub mod gguf;
+pub mod names;
 pub mod support;
 
 pub use registry::{ModelEntry, Registry};
@@ -28,6 +29,7 @@ impl Progress<'_> {
     }
 }
 
+#[derive(Clone)]
 pub struct PullOptions {
     /// Pull even if the architecture is not on the tested list, the device is not recommended
     /// for it, or it looks too big for this machine's memory.
@@ -125,6 +127,18 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         .trim()
         .trim_start_matches("https://huggingface.co/")
         .trim_end_matches('/');
+    if names::is_bare_name(repo) {
+        // A model name such as `Qwen3` or `Qwen3.8-27B`: the version that suits this machine.
+        p.say(&format!("Looking up the sizes of {repo}…"));
+        let (choices, best) = names::choices(repo, opts.gpu.as_ref(), opts.device)?;
+        let pick = &choices[best];
+        p.say(&format!("✓ {}", pick.describe()));
+        let opts = PullOptions {
+            device: Some(pick.device),
+            ..opts.clone()
+        };
+        return pull(paths, &pick.pull, &opts, p);
+    }
     if repo.split('/').count() != 2 {
         bail!("expected a Hugging Face repo id like `Qwen/Qwen2.5-7B-Instruct`");
     }

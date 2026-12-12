@@ -135,12 +135,30 @@ the binaries in `%USERPROFILE%\.cargo\bin`.
 rustai setup
 ```
 
-This does three things:
+This does six things:
 
-1. Downloads the **OpenVINO GenAI 2026.5.1** runtime (about 260 MB) into `%LOCALAPPDATA%\rustAI\runtime`.
-2. Creates a private Python venv in `%LOCALAPPDATA%\rustAI\venv`. It installs `optimum-intel`, `nncf`,
+1. **Checks GPU and NPU drivers.** It looks for Intel, NVIDIA and AMD display adapters and NPUs that
+   Windows lists with a problem, without a driver, or on the "Microsoft Basic Display Adapter"
+   fallback. It also flags an NVIDIA driver too old for CUDA 12. For each vendor that needs a driver,
+   `setup` asks before installing that vendor's driver tool with **winget**:
+   - **Intel** (NPU, Intel graphics): Intel Driver & Support Assistant (`Intel.IntelDriverAndSupportAssistant`)
+   - **NVIDIA**: the NVIDIA App (`XP8CLZL93F5Z4P`, from the Microsoft Store catalog)
+   - **AMD**: no winget package, so `setup` prints AMD's driver page
+
+   The tool then installs the actual drivers. Open it and accept the drivers it offers, then run
+   `rustai doctor`. Without winget, or when `setup` isn't run in a terminal, it only prints the
+   command or download page. `--no-drivers` skips this step.
+2. Installs or updates the **Microsoft Visual C++ runtime** (x64, 14.52 or newer) if it's missing or
+   older. OpenVINO, llama.cpp and `rustai_spec.dll` can't load without it. rustAI downloads
+   Microsoft's installer from `aka.ms/vc14`, checks that Microsoft signed it, and runs it silently.
+   Windows asks once for administrator rights. rustAI's own `.exe` files have the C runtime built
+   in, so they start without it.
+3. Downloads the **OpenVINO GenAI 2026.5.1** runtime (about 260 MB) into `%LOCALAPPDATA%\rustAI\runtime`.
+4. Creates a private Python venv in `%LOCALAPPDATA%\rustAI\venv`. It installs `optimum-intel`, `nncf`,
    CPU-only `torch` and the matching `openvino-tokenizers`, which takes a few minutes.
-3. Runs `rustai doctor`.
+5. On a PC with an NVIDIA or AMD GPU, downloads the matching **llama.cpp** build (CUDA with its CUDA
+   runtime, ROCm or Vulkan). No CUDA toolkit is needed.
+6. Runs `rustai doctor`, which also reports missing drivers.
 
 Options:
 
@@ -148,6 +166,7 @@ Options:
 |---|---|
 | `--archive <path.zip>` | Use an `openvino_genai_windows_2026.5.1.0_x86_64.zip` you already downloaded |
 | `--skip-venv` | Don't create the Python venv. You can then only pull pre-converted `OpenVINO/*` repos. |
+| `--no-drivers` | Don't check GPU/NPU drivers or offer to install driver tools |
 
 Running `rustai setup` again is safe: finished steps are skipped, and an older runtime is upgraded.
 
@@ -206,14 +225,13 @@ it holds your models, chats, settings and API key.
 
 **On the receiving machine:**
 
-1. Install the **Microsoft Visual C++ Redistributable 2015–2022 (x64)** if it isn't already there
-   (`vc_redist.x64.exe` from Microsoft). `rustai.exe`, `rai.exe` and `rustaiWinservice.exe` need
-   `VCRUNTIME140.dll`. `rustai_spec.dll` also needs `MSVCP140.dll` and `VCRUNTIME140_1.dll`.
-   Most PCs already have it.
-2. Unzip to a folder such as `C:\rustAI` (not `Program Files` if the service will be installed by
+1. Unzip to a folder such as `C:\rustAI` (not `Program Files` if the service will be installed by
    another user), and optionally add it to `PATH`.
-3. Run `rustai setup`, then `rustai doctor`.
-4. Pull a model and start chatting (section 3).
+2. Run `rustai setup`. It installs the Visual C++ runtime if needed (one administrator prompt), the
+   OpenVINO runtime and, on NVIDIA/AMD PCs, llama.cpp. Then run `rustai doctor`. The `.exe` files
+   start without the Visual C++ runtime, because the build links the C runtime in
+   (`.cargo/config.toml`, `+crt-static`).
+3. Pull a model and start chatting (section 3), e.g. `rustai pull Qwen3`.
 
 `rustai_spec.dll` is compiled against OpenVINO GenAI 2026.5.1, the version `rustai setup`
 installs. Rebuild it whenever the pinned runtime version changes.
@@ -223,10 +241,38 @@ installs. Rebuild it whenever the pinned runtime version changes.
 ## 3. Getting a model
 
 ```powershell
-rustai pull <huggingface-repo-id>
+rustai pull Qwen3                 # a model name: rustAI picks the size and format for this PC
+rustai pull Qwen3.8-27B           # a name with a size
+rustai pull <huggingface-repo-id> # an exact repo, e.g. Qwen/Qwen3-8B
 ```
 
-`pull` works like this:
+**By name.** Given a name without a publisher, rustAI looks up the family's official sizes on
+Hugging Face. `Qwen3` doesn't match Qwen3.5, Qwen3-Coder, Qwen3-VL or other people's re-uploads.
+For each size it works out where it would run:
+
+- **On the NVIDIA/AMD GPU, as GGUF**, if it fits (weights + 10% + 1 GB)
+- **Otherwise on the CPU**, as OpenVINO's pre-converted INT4 when one exists (no conversion), if it
+  fits in 60% of RAM. Bigger sizes aren't offered.
+
+It recommends the biggest size that fits the GPU, otherwise the biggest overall, and lets you pick
+(Enter takes the recommendation). `--device` limits the choice to one device. The web UI and API
+take the recommendation. On an RTX 5060 Laptop GPU (8 GB) with 34 GB RAM, for example:
+
+```
+Sizes that run on this machine:
+   1. Qwen/Qwen3-0.6B                     0.8B  ~  0.5 GB  GPU (GGUF, llama.cpp)
+   ...
+  *4. Qwen/Qwen3-8B                       8.2B  ~  5.1 GB  GPU (GGUF, llama.cpp)
+   5. Qwen/Qwen3-14B                     14.8B  ~  8.6 GB  CPU (OpenVINO/Qwen3-14B-int4-ov)
+   6. Qwen/Qwen3-30B-A3B                 30.5B  ~ 17.7 GB  CPU (OpenVINO/Qwen3-30B-A3B-int4-ov)
+   7. Qwen/Qwen3-32B                     32.8B  ~ 19.0 GB  CPU (converted to OpenVINO INT4 here)
+Pick one [Enter = 4]:
+```
+
+`rustai pull Qwen3.8` offers `Qwen/Qwen3.8-27B` on the CPU (`OpenVINO/Qwen3.8-27B-int4-ov`). It's
+too big for an 8 GB card.
+
+`pull` with a repo id works like this:
 
 1. Reads the repo's `config.json`, before downloading any weights. It classifies the model (dense
    text, Mixture-of-Experts, hybrid or vision-language), picks a device, and checks the estimated
@@ -565,6 +611,13 @@ messages say why.
   `unsloth/Qwen3.5-0.8B-GGUF` Q8_0, and `rustai ask` on the GPU (~50% of draft tokens accepted, but
   slower than no draft, so hybrid models now skip it). With every layer on the GPU and the vision
   projector on the CPU: 42 tok/s over 1,024 tokens, the same as llama-server run by hand, up from 19.
+- Qwen3.8-27B on the same laptop (Core Ultra 9 275HX, 34 GB RAM). The 17.7 GB GGUF is too big for
+  the 8 GB card, so it runs on the CPU. llama.cpp gave 4.3 tok/s alone and 4.5–4.7 tok/s with a
+  draft on the GPU: `bartowski/Qwen3.5-0.8B-Qwen3.8-27B-Draft-GGUF` (trained for it), generic
+  Qwen3.5-0.8B, or the model's own MTP head (`--spec-type draft-mtp`). Splitting the model across
+  GPU and CPU gave 3.5 tok/s alone and 5.2 with MTP. **OpenVINO's `OpenVINO/Qwen3.8-27B-int4-ov`
+  on the CPU with its built-in MTP head was fastest, at 6.0 tok/s (55% of draft tokens accepted).**
+  `rustai pull Qwen3.8` therefore picks the OpenVINO version.
 
 > **CUDA tested on one NVIDIA laptop GPU (above); ROCm not yet tested on real AMD hardware.** The ROCm
 > path uses the same code, with a different llama.cpp build and device name (`ROCm0`). Please report

@@ -228,16 +228,20 @@ fn nvidia_smi_gpus() -> Vec<(String, u64)> {
         .collect()
 }
 
-/// The newest CUDA version the installed NVIDIA driver supports ("CUDA Version: 13.0" in
-/// nvidia-smi's header), if nvidia-smi is available.
+/// The newest CUDA version the installed NVIDIA driver supports, from nvidia-smi's header, if
+/// nvidia-smi is available.
 pub fn cuda_driver_version() -> Option<f32> {
     static V: OnceLock<Option<f32>> = OnceLock::new();
     *V.get_or_init(|| {
         let out = std::process::Command::new("nvidia-smi").output().ok()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        let at = text.find("CUDA Version:")? + "CUDA Version:".len();
-        text[at..].split_whitespace().next()?.parse().ok()
+        parse_cuda_version(&String::from_utf8_lossy(&out.stdout))
     })
+}
+
+/// "CUDA Version: 12.4" (older drivers) or "CUDA UMD Version: 13.5" (621.x and newer).
+fn parse_cuda_version(text: &str) -> Option<f32> {
+    let re = regex::Regex::new(r"CUDA (?:UMD )?Version:\s*(\d+(?:\.\d+)?)").ok()?;
+    re.captures(text)?[1].parse().ok()
 }
 
 #[cfg(test)]
@@ -254,6 +258,15 @@ mod tests {
         assert!(g[0].integrated && g[0].vendor == Vendor::Intel);
         assert!(!g[1].integrated && g[1].vendor == Vendor::Nvidia);
         assert_eq!(best_discrete(&g).unwrap().vram_bytes, 8585740288);
+    }
+
+    #[test]
+    fn cuda_version_from_nvidia_smi() {
+        let new = "| NVIDIA-SMI 621.47                 KMD Version: 621.47        CUDA UMD Version: 13.5     |";
+        let old = "| NVIDIA-SMI 552.22                 Driver Version: 552.22         CUDA Version: 12.4     |";
+        assert_eq!(parse_cuda_version(new), Some(13.5));
+        assert_eq!(parse_cuda_version(old), Some(12.4));
+        assert_eq!(parse_cuda_version("no GPU"), None);
     }
 
     #[test]

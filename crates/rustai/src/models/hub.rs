@@ -127,6 +127,34 @@ pub fn search_models(query: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
+/// Repos matching `query`, most downloaded first, with their parameter count
+/// (`safetensors.total`), pipeline tag and downloads. `author` limits the search to one publisher.
+pub fn search_models_detailed(query: &str, author: Option<&str>) -> Vec<serde_json::Value> {
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .user_agent(concat!("rustai/", env!("CARGO_PKG_VERSION")))
+        .build()
+    else {
+        return Vec::new();
+    };
+    let mut q: Vec<(&str, &str)> = vec![
+        ("search", query),
+        ("sort", "downloads"),
+        ("limit", "200"),
+        ("expand[]", "safetensors"),
+        ("expand[]", "pipeline_tag"),
+        ("expand[]", "downloads"),
+    ];
+    if let Some(a) = author {
+        q.push(("author", a));
+    }
+    client
+        .get(format!("{HUB}/api/models"))
+        .query(&q)
+        .send()
+        .and_then(|r| r.json::<Vec<serde_json::Value>>())
+        .unwrap_or_default()
+}
+
 /// Ids of OpenVINO's pre-converted repos whose name starts with `prefix` (e.g. `Qwen3-`).
 pub fn search_openvino(prefix: &str) -> Vec<String> {
     let Ok(client) = reqwest::blocking::Client::builder()

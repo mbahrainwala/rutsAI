@@ -1,0 +1,6 @@
+# Link the C runtime into rustAI's own executables, so rustai.exe, rai.exe and
+# rustaiWinservice.exe start on a PC without the Visual C++ redistributable. `rustai setup` then
+# installs that redistributable for OpenVINO, llama.cpp and rustai_spec.dll, which need it.
+# (rustai_spec.dll keeps the shared runtime, /MD: it exchanges C++ objects with OpenVINO.)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -35,6 +35,101 @@ pub const VENV_PACKAGES: &[&str] = &[
 ];
 pub const TORCH_CPU_INDEX: &str = "https://download.pytorch.org/whl/cpu";
 
+/// Microsoft's permanent link to the latest Visual C++ 2015–2026 redistributable (x64).
+const VC_REDIST_URL: &str = "https://aka.ms/vc14/vc_redist.x64.exe";
+/// Oldest Visual C++ runtime (major, minor) that rustAI's DLLs accept: OpenVINO 2026.5.1 was
+/// linked with 14.42, llama.cpp b12977 with 14.44 and `rustai_spec.dll` with 14.52. A DLL linked
+/// with a newer toolset than the installed runtime can fail to load.
+const VC_MIN: (u32, u32) = (14, 52);
+
+/// The installed Visual C++ x64 runtime (major, minor, build), from the registry.
+pub fn vc_runtime_version() -> Option<(u32, u32, u32)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let out = Command::new("reg")
+        .args(["query", r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64"])
+        .output()
+        .ok()?;
+    parse_vc_runtime(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_vc_runtime(text: &str) -> Option<(u32, u32, u32)> {
+    let value = |name: &str| {
+        text.lines().find_map(|l| {
+            let mut parts = l.split_whitespace();
+            (parts.next()? == name && parts.next()? == "REG_DWORD")
+                .then(|| u32::from_str_radix(parts.next()?.trim_start_matches("0x"), 16).ok())
+                .flatten()
+        })
+    };
+    if value("Installed") != Some(1) {
+        return None;
+    }
+    Some((value("Major")?, value("Minor")?, value("Bld").unwrap_or(0)))
+}
+
+/// Install the Visual C++ runtime that OpenVINO, llama.cpp and `rustai_spec.dll` need, when it is
+/// missing or older than [`VC_MIN`]. Downloads Microsoft's installer, checks its Microsoft
+/// signature, and runs it silently; Windows asks once for administrator rights.
+pub fn ensure_vc_runtime(paths: &Paths) -> Result<()> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    match vc_runtime_version() {
+        Some((ma, mi, b)) if (ma, mi) >= VC_MIN => {
+            println!("✓ Visual C++ runtime {ma}.{mi}.{b}");
+            return Ok(());
+        }
+        Some((ma, mi, b)) => println!(
+            "Visual C++ runtime {ma}.{mi}.{b} is older than {}.{}: updating it…",
+            VC_MIN.0, VC_MIN.1
+        ),
+        None => println!("Visual C++ runtime not installed: installing it…"),
+    }
+    let exe = paths.home.join("vc_redist.x64.exe");
+    download(VC_REDIST_URL, &exe, None, None)?;
+    let ps = |script: &str| {
+        Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+    };
+    // Only ever run an installer Microsoft signed.
+    let quoted = exe.display().to_string().replace('\'', "''");
+    let sig = ps(&format!(
+        "$s = Get-AuthenticodeSignature -LiteralPath '{quoted}'; \
+         if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match '^CN=Microsoft Corporation,') {{ 'ok' }}"
+    ))?;
+    if String::from_utf8_lossy(&sig.stdout).trim() != "ok" {
+        let _ = std::fs::remove_file(&exe);
+        bail!("the downloaded Visual C++ installer is not signed by Microsoft; it was deleted");
+    }
+    println!("  Running Microsoft's installer (Windows asks for administrator rights)…");
+    let run = ps(&format!(
+        "try {{ (Start-Process -LiteralPath '{quoted}' -ArgumentList '/install','/quiet','/norestart' \
+         -Verb RunAs -Wait -PassThru).ExitCode }} catch {{ 'denied' }}"
+    ))?;
+    let _ = std::fs::remove_file(&exe);
+    let code = String::from_utf8_lossy(&run.stdout).trim().to_string();
+    match code.as_str() {
+        // 3010: installed, restart needed; 1638: a newer version is already installed.
+        "0" | "3010" | "1638" => {}
+        "denied" => bail!(
+            "installing the Visual C++ runtime needs administrator rights. Run `rustai setup` again and \
+             accept the prompt, or install {VC_REDIST_URL} yourself"
+        ),
+        other => bail!("the Visual C++ installer failed (exit code {other}); install {VC_REDIST_URL} yourself"),
+    }
+    match vc_runtime_version() {
+        Some((ma, mi, b)) => println!(
+            "✓ Visual C++ runtime {ma}.{mi}.{b} installed{}",
+            if code == "3010" { " (restart Windows to finish)" } else { "" }
+        ),
+        None => println!("! Visual C++ installer finished, but the runtime isn't registered yet; restart Windows"),
+    }
+    Ok(())
+}
+
 pub fn load_api(paths: &Paths) -> Result<Api> {
     Api::load(&paths.runtime_dir()).map_err(|e| anyhow::anyhow!(e))
 }
@@ -53,6 +148,10 @@ pub fn installed_version(paths: &Paths) -> Option<String> {
 }
 
 pub fn setup(paths: &Paths, archive: Option<PathBuf>, skip_venv: bool) -> Result<()> {
+    // OpenVINO, llama.cpp and rustai_spec.dll can't load without it.
+    if let Err(e) = ensure_vc_runtime(paths) {
+        println!("! {e:#}");
+    }
     let installed = installed_version(paths);
     if let Some(v) = installed
         .as_deref()
@@ -148,6 +247,16 @@ pub fn run(cmd: &mut Command) -> Result<()> {
 pub fn doctor(paths: &Paths) -> Result<()> {
     println!("rustAI home:     {}", paths.home.display());
     println!("Models folder:   {}", paths.models().display());
+    if cfg!(windows) {
+        match vc_runtime_version() {
+            Some((ma, mi, b)) if (ma, mi) >= VC_MIN => println!("✓ VC++ runtime:  {ma}.{mi}.{b}"),
+            Some((ma, mi, b)) => println!(
+                "! VC++ runtime:  {ma}.{mi}.{b}, older than {}.{} (run `rustai setup` to update it)",
+                VC_MIN.0, VC_MIN.1
+            ),
+            None => println!("✗ VC++ runtime:  not installed (run `rustai setup`)"),
+        }
+    }
     let api = match load_api(paths) {
         Ok(a) => a,
         Err(e) => {
@@ -439,4 +548,20 @@ fn extract_strip_top(zip_path: &Path, dest: &Path) -> Result<()> {
     }
     pb.finish_and_clear();
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parses_vc_runtime_registry() {
+        let out = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64\r\n    \
+                   Bld    REG_DWORD    0x90a5\r\n    Installed    REG_DWORD    0x1\r\n    \
+                   Major    REG_DWORD    0xe\r\n    Minor    REG_DWORD    0x34\r\n    \
+                   Rbld    REG_DWORD    0x0\r\n    Version    REG_SZ    v14.52.37029.00\r\n";
+        assert_eq!(super::parse_vc_runtime(out), Some((14, 52, 37029)));
+        assert!(super::parse_vc_runtime(out).unwrap() >= (14, 52, 0));
+        assert_eq!(super::parse_vc_runtime(&out.replace("0x1\r", "0x0\r")), None);
+        assert_eq!(super::parse_vc_runtime(""), None);
+    }
 }
