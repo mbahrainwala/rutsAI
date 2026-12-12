@@ -14,6 +14,7 @@ mod data;
 mod datetime;
 mod docx;
 mod encoding;
+pub mod exec;
 mod exceldata;
 mod files;
 mod finance;
@@ -63,6 +64,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(web::tools());
     v.extend(stocks::tools());
     v.extend(files::tools());
+    v.extend(exec::tools());
     v.extend(pdf::tools());
     v.extend(image::tools());
     v.extend(xlsx::tools());

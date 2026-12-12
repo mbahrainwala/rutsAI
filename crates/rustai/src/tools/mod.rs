@@ -37,6 +37,8 @@ pub enum Access {
     ReadFiles,
     /// Writes local files (restricted to the output folder).
     WriteFiles,
+    /// Runs programs (allowlisted build tools and interpreters) in the project folder.
+    Execute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

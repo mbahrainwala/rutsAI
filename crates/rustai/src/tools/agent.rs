@@ -84,7 +84,7 @@ pub fn start(engine: &Engine, kit: &Arc<Toolkit>, turn: Turn) -> Request {
 
 /// Small models tend to do arithmetic "in their head" (and get it wrong) even with a calculator
 /// offered; one sentence in the system prompt makes them reach for the tools.
-const TOOL_HINT: &str = "You have tools. When one fits (calculations, unit or date math, reading or writing files, looking up current information), call it instead of working the answer out yourself, then answer from its result. You can create files with your file tools: never say you are unable to write files.";
+const TOOL_HINT: &str = "You have tools. When one fits (calculations, unit or date math, reading or writing files, looking up current information), call it instead of working the answer out yourself, then answer from its result. You can create files with your file tools: never say you are unable to write files. When you write code, compile, run and test it with run_command, fix any errors and run it again before answering.";
 
 fn add_tool_hint(messages: &mut Vec<ChatMessage>) {
     match messages.first_mut() {

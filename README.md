@@ -918,6 +918,14 @@ the web UI. API clients get it as a `<think>…</think>` block at the start of t
 - Files are created or edited only inside `write_dir`: by default the **folder rustAI was started in**,
   with sub-folders created as needed (`docs/notes.md`). When that folder is too broad (see above),
   `Documents\rustAI` is used instead. To edit a file elsewhere, the tool saves the edited copy there.
+- `run_command` lets the model compile, run and test code in the project folder (the same folder
+  files are written to): `javac`/`java`, `mvn`, `gradle`, `python`, `pytest`, `node`/`npm`, `cargo`,
+  `go`, `gcc`/`clang`, `make`, `dotnet` and other common tools, if they are installed. One program
+  per call, started without a shell (no `&&`, pipes or redirection), only programs on the
+  `commands` allowlist, stopped after `command_timeout_secs`. Programs it runs (a script the model
+  wrote, a build) can do anything your account can, so turn it off with `run_commands = false` if
+  you don't want that. Requests from other machines can't run programs unless
+  `remote_file_access = true`.
 - Requests from other machines can't touch the server's files unless `remote_file_access = true`;
   they can still attach files.
 - Web tools can't reach localhost or private network addresses (checked after DNS and on every
@@ -1202,6 +1210,9 @@ allow_private_network = false
 read_cwd = true             # also read the folder rustAI is started in, and its subfolders
 # write_dir = "C:/Users/me/Documents/rustAI"              # where created/edited files go (default: the folder rustAI runs in)
 remote_file_access = false  # let requests from other machines read/write this machine's files
+run_commands = true         # let the model compile, run and test code in the project folder (run_command)
+# commands = ["python", "pytest", "javac", "java", "mvn"]  # allowed programs (default: common build tools and interpreters)
+command_timeout_secs = 300  # stop a program after this long
 openai_api = true           # use built-in tools for /v1 requests that don't send their own `tools`
 
 [gpu]                       # see "3.9 NVIDIA and AMD GPUs"

@@ -16,7 +16,7 @@ pub fn all() -> &'static [Tool] {
         v.push(Tool {
             name: FIND_TOOLS,
             group: "meta",
-            description: "Search rustAI's built-in tools (math, science, finance, web, files, documents, data, coding…). \
+            description: "Search rustAI's built-in tools (math, science, finance, web, files, documents, data, coding, running programs…). \
                           Call this when none of your current tools fit; the tools it finds become callable.",
             keywords: "tool tools capability function",
             params: vec![req("query", Ty::Str, "What you need to do, e.g. 'loan payment' or 'read a word document'")],

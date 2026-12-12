@@ -135,6 +135,14 @@ pub struct ToolsConfig {
     pub remote_file_access: bool,
     /// Use built-in tools for OpenAI-API requests that don't define their own `tools`.
     pub openai_api: bool,
+    /// Let the model run build tools, compilers, interpreters and tests (`run_command`) in the
+    /// project folder. Only for requests from this machine (or with `remote_file_access`).
+    pub run_commands: bool,
+    /// Programs `run_command` may start. Unset = common build tools and interpreters (java,
+    /// javac, mvn, gradle, python, pytest, node, npm, cargo, go, gcc, make, dotnet, …).
+    pub commands: Option<Vec<String>>,
+    /// `run_command` stops a program after this many seconds (the model may ask for up to 1800).
+    pub command_timeout_secs: u64,
 }
 
 impl Default for ToolsConfig {
@@ -151,6 +159,9 @@ impl Default for ToolsConfig {
             write_dir: None,
             remote_file_access: false,
             openai_api: true,
+            run_commands: true,
+            commands: None,
+            command_timeout_secs: 300,
         }
     }
 }

@@ -27,6 +27,11 @@ pub struct Policy {
     pub max_tools: usize,
     pub max_rounds: usize,
     pub max_result_chars: usize,
+    /// `run_command` may be used at all.
+    pub run_commands: bool,
+    /// Programs `run_command` may start (names without extension).
+    pub commands: Vec<String>,
+    pub command_timeout_secs: u64,
 }
 
 /// Per-request permissions.
@@ -102,6 +107,14 @@ impl Policy {
             max_tools: c.max_tools.clamp(1, 32),
             max_rounds: c.max_rounds.clamp(1, 20),
             max_result_chars: c.max_result_chars.max(500),
+            run_commands: c.run_commands,
+            commands: c.commands.clone().unwrap_or_else(|| {
+                super::domains::exec::DEFAULT_COMMANDS
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect()
+            }),
+            command_timeout_secs: c.command_timeout_secs.clamp(1, 1800),
         }
     }
 
@@ -125,6 +138,15 @@ impl Policy {
                 )
             }
             Access::WriteFiles => Ok(()),
+            Access::Execute if !self.run_commands => {
+                bail!("running programs is turned off (tools.run_commands = false in config.toml)")
+            }
+            Access::Execute if !scope.files => {
+                bail!(
+                    "requests from other machines may not run programs here (tools.remote_file_access = false)"
+                )
+            }
+            Access::Execute => Ok(()),
         }
     }
 
@@ -257,7 +279,7 @@ fn expand(p: &str, home: &Path) -> PathBuf {
 }
 
 /// Canonicalize without Windows' `\\?\` prefix, so `starts_with` comparisons line up.
-fn dunce_canonical(p: &Path) -> std::io::Result<PathBuf> {
+pub(crate) fn dunce_canonical(p: &Path) -> std::io::Result<PathBuf> {
     let c = std::fs::canonicalize(p)?;
     let s = c.to_string_lossy();
     Ok(match s.strip_prefix(r"\\?\") {
@@ -335,6 +357,9 @@ mod tests {
             max_tools: 6,
             max_rounds: 8,
             max_result_chars: 6000,
+            run_commands: true,
+            commands: vec!["git".into()],
+            command_timeout_secs: 60,
         }
     }
 
