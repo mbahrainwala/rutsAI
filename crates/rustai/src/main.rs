@@ -5,13 +5,16 @@ mod chat;
 mod config;
 mod device;
 mod engine;
+mod gpu;
 mod images;
+mod llama;
 mod models;
 mod paths;
 mod runtime;
 mod server;
 mod spinner;
 mod tools;
+mod code;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -83,6 +86,22 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Show or set the speculative-decoding draft model of a large model
+    ///
+    /// With no options: find (and pull) a compatible draft automatically.
+    Draft {
+        id: String,
+        /// Use this Hugging Face repo (pulled if needed) or installed model as the draft
+        #[arg(long, conflicts_with = "off")]
+        repo: Option<String>,
+        /// Run this model without speculative decoding
+        #[arg(long)]
+        off: bool,
+        /// Measure the draft's speed on each device (dGPU, iGPU, NPU, CPU), so the faster of
+        /// the NPU and iGPU is tried first. Runs automatically when both could host the draft.
+        #[arg(long, conflicts_with = "off")]
+        bench: bool,
+    },
     /// List installed models
     List,
     /// Remove an installed model
@@ -101,6 +120,23 @@ enum Cmd {
         /// Don't let the model call built-in tools
         #[arg(long)]
         no_tools: bool,
+    },
+    /// Coding agent in this folder (Claude Code-style): reads, edits, runs commands, tracks todos
+    Code {
+        /// Run this task and exit (otherwise interactive)
+        #[arg(short = 'p', long)]
+        prompt: Option<String>,
+        #[arg(short, long)]
+        model: Option<String>,
+        /// Workspace folder (default: the current folder)
+        #[arg(short = 'C', long)]
+        dir: Option<PathBuf>,
+        /// Approve edits and shell commands without asking
+        #[arg(short, long)]
+        yes: bool,
+        /// Most model turns per task
+        #[arg(long, default_value_t = 40)]
+        max_steps: usize,
     },
     /// One-shot question (not saved)
     Ask {
@@ -157,8 +193,16 @@ fn main() -> Result<()> {
     let mut config = Config::load(&paths)?;
 
     match cli.cmd {
-        Cmd::Setup { archive, skip_venv } => runtime::setup(&paths, archive, skip_venv),
-        Cmd::Doctor => runtime::doctor(&paths),
+        Cmd::Setup { archive, skip_venv } => {
+            runtime::setup(&paths, archive, skip_venv)?;
+            setup_gpu_backend(&paths, &config);
+            Ok(())
+        }
+        Cmd::Doctor => {
+            runtime::doctor(&paths)?;
+            doctor_gpu(&paths, &config);
+            Ok(())
+        }
         Cmd::Pull {
             repo,
             force,
@@ -172,6 +216,7 @@ fn main() -> Result<()> {
                 log: &log,
                 interactive: true,
             };
+            let gpu = llama::plan(&paths, &config.gpu, progress);
             let entry = models::pull(
                 &paths,
                 &repo,
@@ -180,6 +225,8 @@ fn main() -> Result<()> {
                     trust_remote_code,
                     keep_source,
                     device,
+                    speculative: Some(config.speculative.clone()),
+                    gpu,
                 },
                 progress,
             )?;
@@ -216,8 +263,13 @@ fn main() -> Result<()> {
                     (_, true) => "moe",
                     _ => "text",
                 };
+                let kind = if m.format == models::registry::ModelFormat::Gguf {
+                    format!("{kind}·gguf")
+                } else {
+                    kind.to_string()
+                };
                 println!(
-                    "{star} {:<36} {:>7.2} GB  {:<4} {:<6} {:<14} {}",
+                    "{star} {:<36} {:>7.2} GB  {:<4} {:<11} {:<14} {}",
                     m.id,
                     gb(m.size_bytes),
                     m.device.as_str(),
@@ -225,6 +277,9 @@ fn main() -> Result<()> {
                     m.model_type,
                     m.repo
                 );
+                if let Some(d) = &m.draft {
+                    println!("    └ speculative draft: {d}");
+                }
             }
             Ok(())
         }
@@ -247,6 +302,77 @@ fn main() -> Result<()> {
                 m.id,
                 m.device.as_str().to_uppercase()
             );
+            Ok(())
+        }
+        Cmd::Draft {
+            id,
+            repo,
+            off,
+            bench,
+        } => {
+            let id = Registry::load(&paths)?.resolve(Some(&id), None)?.id.clone();
+            let log = |s: &str| println!("{s}");
+            let progress = Progress {
+                log: &log,
+                interactive: true,
+            };
+            if off {
+                models::draft::set_draft(&paths, &id, None)?;
+                println!("'{id}' now runs without speculative decoding");
+            } else if let Some(repo) = repo {
+                let reg = Registry::load(&paths)?;
+                let draft_id = match reg.get(&repo) {
+                    Some(m) => m.id.clone(),
+                    None => {
+                        // A GGUF model needs a GGUF draft on the same engine (llama.cpp).
+                        let main = reg.get(&id).cloned();
+                        drop(reg);
+                        let gguf_main = main
+                            .as_ref()
+                            .is_some_and(|m| m.format == models::registry::ModelFormat::Gguf);
+                        models::pull(
+                            &paths,
+                            &repo,
+                            &PullOptions {
+                                force: false,
+                                trust_remote_code: false,
+                                keep_source: false,
+                                device: main.filter(|_| gguf_main).map(|m| m.device),
+                                speculative: None,
+                                gpu: if gguf_main {
+                                    llama::plan(&paths, &config.gpu, progress)
+                                } else {
+                                    None
+                                },
+                            },
+                            progress,
+                        )?
+                        .id
+                    }
+                };
+                models::draft::set_draft(&paths, &id, Some(draft_id.clone()))?;
+                println!("✓ '{id}' will use draft '{draft_id}'");
+            } else {
+                // An explicit request searches again even if an earlier search found nothing.
+                let mut sc = config.speculative.clone();
+                sc.enabled = true;
+                let mut reg = Registry::load(&paths)?;
+                if let Some(m) = reg.models.iter_mut().find(|m| m.id == id) {
+                    m.draft_searched = false;
+                }
+                reg.save(&paths)?;
+                let gpu = llama::plan(&paths, &config.gpu, progress);
+                if models::draft::ensure_draft(&paths, &id, &sc, gpu.as_ref(), progress)?.is_none() {
+                    println!(
+                        "No draft set for '{id}' (below {}B parameters, a vision model, or nothing \
+                         compatible found). Use --repo to choose one.",
+                        sc.min_params_b
+                    );
+                }
+            }
+            if !off {
+                bench_draft_if_useful(&paths, &config, &id, bench)?;
+            }
             Ok(())
         }
         Cmd::Default { id } => {
@@ -347,12 +473,25 @@ fn main() -> Result<()> {
             no_tools,
         } => {
             let app = App::start(paths, config)?;
+            app.fetch_missing_drafts();
             repl(&app, model, persona, resume, !no_tools)
+        }
+        Cmd::Code {
+            prompt,
+            model,
+            dir,
+            yes,
+            max_steps,
+        } => {
+            let app = App::start(paths, config)?;
+            install_ctrlc();
+            code::run(app, model, dir, prompt, yes, max_steps)
         }
         Cmd::Serve { host, port } => {
             let host = host.unwrap_or_else(|| config.server.host.clone());
             let port = port.unwrap_or(config.server.port);
             let app = App::start(paths, config)?;
+            app.fetch_missing_drafts();
             tokio::runtime::Runtime::new()?.block_on(server::serve(app, &host, port))
         }
     }
@@ -367,12 +506,19 @@ static CURRENT: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
 fn install_ctrlc() {
     let _ = ctrlc::set_handler(|| {
+        // The coding agent stops its task and returns to its prompt.
+        let agent_took = agent::take_ctrl_c();
         if let Some(flag) = CURRENT.lock().unwrap().as_ref() {
             flag.store(true, Ordering::Relaxed);
-        } else {
+        } else if !agent_took {
             std::process::exit(130);
         }
     });
+}
+
+/// Register (or clear) the cancel flag of the generation in progress, for Ctrl-C.
+pub(crate) fn set_current_cancel(flag: Option<Arc<AtomicBool>>) {
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = flag;
 }
 
 /// Print tokens as they arrive. Returns the full text and stats (finish_reason "cancelled" on Ctrl-C).
@@ -475,11 +621,14 @@ fn compact_args(v: &serde_json::Value) -> String {
 
 fn print_stats(s: &GenStats) {
     eprintln!(
-        "\x1b[2m[{} prompt + {} generated tokens · {:.1} tok/s · first token {:.2}s{}]\x1b[0m",
+        "\x1b[2m[{} prompt + {} generated tokens · {:.1} tok/s · first token {:.2}s{}{}]\x1b[0m",
         s.input_tokens,
         s.output_tokens,
         s.tokens_per_sec,
         s.ttft_ms / 1000.0,
+        s.draft_acceptance
+            .map(|a| format!(" · draft accepted {:.0}%", a * 100.0))
+            .unwrap_or_default(),
         if s.finish_reason == "cancelled" {
             " · stopped"
         } else {
@@ -710,3 +859,110 @@ impl rustyline::hint::Hinter for PromptColor {
 }
 impl rustyline::validate::Validator for PromptColor {}
 impl rustyline::Helper for PromptColor {}
+
+/// After a draft is chosen: measure it on each device when asked (`--bench`), or when both the
+/// NPU and the iGPU could run it and it hasn't been measured, so the faster one goes first.
+fn bench_draft_if_useful(paths: &Paths, config: &Config, id: &str, force: bool) -> Result<()> {
+    let reg = Registry::load(paths)?;
+    let Some(model) = reg.get(id) else {
+        return Ok(());
+    };
+    let Some(draft_id) = model.draft.clone() else {
+        return Ok(());
+    };
+    if draft_id == model.id {
+        if force {
+            println!(
+                "'{id}' uses its built-in MTP head, which always runs on the model's own device; nothing to measure."
+            );
+        }
+        return Ok(());
+    }
+    let Some(draft) = reg.get(&draft_id).cloned() else {
+        return Ok(());
+    };
+    if draft.format == models::registry::ModelFormat::Gguf {
+        if force {
+            println!(
+                "'{draft_id}' is a GGUF draft: it runs inside llama.cpp, on the main model's GPU when both fit, else the CPU; nothing to compare."
+            );
+        }
+        return Ok(());
+    }
+    drop(reg);
+    let app = App::start(paths.clone(), config.clone())?;
+    let both = app.devices.npu
+        && app.devices.igpu.is_some()
+        && models::is_npu_layout(&draft.path);
+    if !force && (!both || !draft.draft_bench.is_empty()) {
+        return Ok(());
+    }
+    println!("Measuring draft '{draft_id}' on each device:");
+    let results = app.bench_draft(&draft_id, &|s| println!("{s}"))?;
+    let speed = |l: &str| results.iter().find(|(d, _)| d == l).map(|(_, t)| *t);
+    if let (Some(n), Some(i)) = (speed("npu"), speed("igpu")) {
+        println!(
+            "✓ The {} runs this draft faster ({n:.1} vs {i:.1} tok/s), so it is tried first.",
+            if n > i { "NPU" } else { "iGPU" }
+        );
+    }
+    Ok(())
+}
+
+/// After `setup`: on a PC with an NVIDIA or AMD GPU, install the matching llama.cpp build.
+fn setup_gpu_backend(paths: &Paths, config: &Config) {
+    let gpus = gpu::detect();
+    let backend = config.gpu.wanted_backend();
+    if !backend.is_llama() {
+        if let Some(g) = gpu::best_discrete(gpus) {
+            println!("- GPU backend:   OpenVINO ([gpu] backend = \"{}\"; {} is not used)", config.gpu.backend, g.name);
+        }
+        return;
+    }
+    let log = |s: &str| println!("{s}");
+    let p = Progress {
+        log: &log,
+        interactive: true,
+    };
+    match llama::plan(paths, &config.gpu, p) {
+        Some(r) => println!(
+            "✓ GPU backend:   llama.cpp {} ({}) on {} ({:.1} GB) — models that fit are pulled as GGUF and run there",
+            llama::LLAMA_BUILD,
+            r.backend,
+            r.device.name,
+            r.device.total_bytes as f64 / 1e9
+        ),
+        None => println!("! GPU backend:   llama.cpp could not use the GPU; models run on OpenVINO (CPU/iGPU)"),
+    }
+}
+
+/// `doctor`: GPUs and the backend that will run models.
+fn doctor_gpu(paths: &Paths, config: &Config) {
+    for g in gpu::detect() {
+        println!("  GPU:           {}", g.describe());
+    }
+    let backend = config.gpu.wanted_backend();
+    if !backend.is_llama() {
+        println!("✓ Backend:       OpenVINO (NPU / iGPU / CPU)");
+        return;
+    }
+    match llama::installed_server(paths, backend) {
+        Some(exe) => match llama::list_devices(&exe) {
+            Ok(devs) if !devs.is_empty() => {
+                println!("✓ Backend:       llama.cpp {} ({backend})", llama::LLAMA_BUILD);
+                for d in devs {
+                    println!(
+                        "    {}: {} ({:.1} GB, {:.1} GB free)",
+                        d.id,
+                        d.name,
+                        d.total_bytes as f64 / 1e9,
+                        d.free_bytes as f64 / 1e9
+                    );
+                }
+            }
+            Ok(_) => println!("! Backend:       llama.cpp ({backend}) sees no GPU; GGUF models fall back to Vulkan or OpenVINO"),
+            Err(e) => println!("✗ Backend:       llama.cpp ({backend}) failed: {e:#}"),
+        },
+        None => println!("- Backend:       llama.cpp ({backend}) not installed yet; run `rustai setup` (or it downloads on the first GGUF pull)"),
+    }
+}

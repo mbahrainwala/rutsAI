@@ -1,0 +1,17 @@
+[package]
+name = "rustai-agent"
+description = "Coding agent (Claude Code-style tool loop) shared by rustai and rai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "agent"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+rustyline = "17"

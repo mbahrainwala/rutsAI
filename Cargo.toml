@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/openvino-genai-sys", "crates/rustai", "crates/rai", "crates/rustai-winservice"]
+members = ["crates/openvino-genai-sys", "crates/agent", "crates/rustai", "crates/rai", "crates/rustai-winservice"]
 
 [workspace.package]
 version = "0.1.0"

@@ -18,6 +18,92 @@ pub struct Config {
     pub server: ServerConfig,
     /// Built-in tools the model can call.
     pub tools: ToolsConfig,
+    /// Speculative decoding with a small draft model for large models.
+    pub speculative: SpeculativeConfig,
+    /// Inference backend: OpenVINO (Intel) or llama.cpp (NVIDIA/AMD GPUs).
+    pub gpu: GpuConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuConfig {
+    /// "auto" (CUDA on NVIDIA, ROCm or Vulkan on AMD, OpenVINO otherwise), or one of
+    /// "openvino", "cuda", "rocm", "vulkan".
+    pub backend: String,
+    /// Use this llama-server instead of the one rustAI downloads.
+    pub llama_server: Option<String>,
+    /// Context window (tokens) for GGUF models on a discrete GPU.
+    pub ctx_size: u32,
+}
+
+impl Default for GpuConfig {
+    fn default() -> Self {
+        Self {
+            backend: "auto".into(),
+            llama_server: None,
+            ctx_size: 16384,
+        }
+    }
+}
+
+impl GpuConfig {
+    /// The configured backend, with "auto" resolved for this PC's GPUs.
+    pub fn wanted_backend(&self) -> crate::gpu::Backend {
+        crate::gpu::Backend::parse(&self.backend)
+            .unwrap_or_else(|| crate::gpu::auto_backend(crate::gpu::detect()))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpeculativeConfig {
+    /// Use a draft model for models with at least `min_params_b` billion parameters, fetching
+    /// one automatically when such a model is pulled (or found installed without one).
+    pub enabled: bool,
+    /// Size threshold in billions of parameters.
+    pub min_params_b: f32,
+    /// Candidate tokens the draft proposes per step.
+    pub num_assistant_tokens: usize,
+    /// Devices to try for the draft model, in order: "dgpu" (a discrete GPU; OpenVINO drives
+    /// Intel Arc, not NVIDIA/AMD), "igpu", "npu", "cpu". The NPU is moved ahead of the iGPU
+    /// when it is faster for the draft (measured with `rustai draft --bench`, else by peak
+    /// compute). "rtx"/"nvidia"/"amd" are accepted as aliases of "dgpu".
+    pub draft_devices: Vec<String>,
+}
+
+pub const DEFAULT_DRAFT_DEVICES: [&str; 4] = ["dgpu", "igpu", "npu", "cpu"];
+
+impl SpeculativeConfig {
+    /// `draft_devices` normalized: aliases mapped to "dgpu", duplicates dropped, and the
+    /// earlier default order (`rtx, npu, igpu, cpu`) upgraded to the current one.
+    pub fn draft_device_order(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for d in &self.draft_devices {
+            let d = match d.trim().to_lowercase().as_str() {
+                "rtx" | "nvidia" | "cuda" | "amd" | "discrete" => "dgpu".to_string(),
+                "gpu" => "igpu".to_string(),
+                other => other.to_string(),
+            };
+            if !out.contains(&d) {
+                out.push(d);
+            }
+        }
+        if out == ["dgpu", "npu", "igpu", "cpu"] {
+            out = DEFAULT_DRAFT_DEVICES.map(String::from).to_vec();
+        }
+        out
+    }
+}
+
+impl Default for SpeculativeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_params_b: 9.0,
+            num_assistant_tokens: 5,
+            draft_devices: DEFAULT_DRAFT_DEVICES.map(String::from).to_vec(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +124,10 @@ pub struct ToolsConfig {
     pub allow_private_network: bool,
     /// Folders file tools may read. Unset = your Documents, Downloads and Desktop.
     pub read_dirs: Option<Vec<String>>,
+    /// Also let file tools read the folder rustAI was started in (the project you run it from)
+    /// and its subfolders. Skipped when that folder is a drive root, your home folder itself or
+    /// the Windows folder (e.g. the service's System32), which would expose too much.
+    pub read_cwd: bool,
     /// Folder file-creating tools write to. Unset = Documents\rustAI.
     pub write_dir: Option<String>,
     /// Let requests from other machines (rai, API clients on the network) use this machine's
@@ -57,6 +147,7 @@ impl Default for ToolsConfig {
             network: true,
             allow_private_network: false,
             read_dirs: None,
+            read_cwd: true,
             write_dir: None,
             remote_file_access: false,
             openai_api: true,
@@ -146,6 +237,8 @@ impl Default for Config {
             generation: GenerationDefaults::default(),
             server: ServerConfig::default(),
             tools: ToolsConfig::default(),
+            speculative: SpeculativeConfig::default(),
+            gpu: GpuConfig::default(),
         }
     }
 }

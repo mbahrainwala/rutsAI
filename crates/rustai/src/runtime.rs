@@ -237,12 +237,19 @@ pub fn available_devices(api: &Api) -> Result<Vec<String>> {
 }
 
 /// Map rustAI devices to OpenVINO device names. Only an *integrated* GPU is ever used for `igpu`;
-/// discrete GPUs (e.g. an NVIDIA card, which OpenVINO may list as GPU.1) are recorded as excluded.
+/// discrete GPUs (e.g. an NVIDIA card, which OpenVINO may list as GPU.1) are recorded as excluded,
+/// and an Intel discrete GPU is remembered as `dgpu` for draft models.
 pub fn device_map(api: &Api) -> Result<crate::device::DeviceMap> {
     let mut map = crate::device::DeviceMap::default();
+    let gops = |d: &str| {
+        device_property(api, d, "DEVICE_GOPS").and_then(|v| crate::device::parse_gops(&v))
+    };
     for d in available_devices(api)? {
         if d == "NPU" {
             map.npu = true;
+            if let Some(g) = gops(&d) {
+                map.gops.insert("npu".into(), g);
+            }
         } else if d.starts_with("GPU") {
             let kind = device_property(api, &d, "DEVICE_TYPE")
                 .unwrap_or_default()
@@ -251,14 +258,55 @@ pub fn device_map(api: &Api) -> Result<crate::device::DeviceMap> {
             let integrated = kind.contains("integrated")
                 && !name.contains("dGPU")
                 && !name.to_lowercase().contains("nvidia");
+            let intel = !name.to_lowercase().contains("nvidia")
+                && !name.to_lowercase().contains("amd")
+                && !name.to_lowercase().contains("radeon");
             if integrated && map.igpu.is_none() {
+                if let Some(g) = gops(&d) {
+                    map.gops.insert("igpu".into(), g);
+                }
                 map.igpu = Some(d);
             } else {
+                if !integrated && intel && map.dgpu.is_none() {
+                    if let Some(g) = gops(&d) {
+                        map.gops.insert("dgpu".into(), g);
+                    }
+                    map.dgpu = Some(d.clone());
+                }
                 map.excluded.push(format!("{d} ({name})"));
             }
         }
     }
     Ok(map)
+}
+
+/// Names of NVIDIA/AMD graphics cards installed in this PC (from Windows, since OpenVINO can't
+/// see them). Queried once, on first use.
+pub fn other_gpus() -> &'static [String] {
+    static GPUS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    GPUS.get_or_init(|| {
+        if !cfg!(windows) {
+            return Vec::new();
+        }
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-CimInstance Win32_VideoController).Name",
+            ])
+            .output();
+        let Ok(out) = out else { return Vec::new() };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|n| {
+                let l = n.to_lowercase();
+                l.contains("nvidia") || l.contains("radeon") || l.contains("amd")
+            })
+            .map(String::from)
+            .collect()
+    })
 }
 
 /// "Intel(R) AI Boost (arch 3720, driver 1005600)" or a not-found note.

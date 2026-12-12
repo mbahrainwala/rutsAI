@@ -99,6 +99,7 @@ struct Totals {
     output: usize,
     gen_secs: f32,
     ttft_ms: Option<f32>,
+    draft_acceptance: Option<f32>,
 }
 
 impl Totals {
@@ -109,6 +110,9 @@ impl Totals {
             self.gen_secs += s.output_tokens as f32 / s.tokens_per_sec;
         }
         self.ttft_ms.get_or_insert(s.ttft_ms);
+        if s.draft_acceptance.is_some() {
+            self.draft_acceptance = s.draft_acceptance;
+        }
     }
 
     fn stats(&self, finish: &str) -> GenStats {
@@ -122,6 +126,7 @@ impl Totals {
                 0.0
             },
             finish_reason: finish.into(),
+            draft_acceptance: self.draft_acceptance,
         }
     }
 }
@@ -248,6 +253,7 @@ fn run(
             let _ = tx.send(Event::Done(totals.stats("cancelled")));
             return;
         }
+        tracing::debug!(round, finish = %stats.finish_reason, chars = raw.len(), "raw model output:\n{raw}");
         let (text, calls) = parse::extract(&raw);
         if calls.is_empty() {
             let tail = filter.finish(false);

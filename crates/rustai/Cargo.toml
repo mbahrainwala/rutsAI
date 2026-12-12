@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 openvino-genai-sys = { path = "../openvino-genai-sys" }
+rustai-agent = { path = "../agent" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }

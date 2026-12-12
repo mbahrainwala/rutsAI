@@ -106,6 +106,51 @@ pub fn openvino_alternatives(repo: &str) -> Vec<String> {
     ids
 }
 
+/// Repos matching `query` (any publisher), most downloaded first, with their download counts.
+pub fn search_models(query: &str) -> Vec<(String, u64)> {
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .user_agent(concat!("rustai/", env!("CARGO_PKG_VERSION")))
+        .build()
+    else {
+        return Vec::new();
+    };
+    let Ok(list) = client
+        .get(format!("{HUB}/api/models"))
+        .query(&[("search", query), ("sort", "downloads"), ("limit", "50")])
+        .send()
+        .and_then(|r| r.json::<Vec<serde_json::Value>>())
+    else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|m| Some((m["id"].as_str()?.to_string(), m["downloads"].as_u64().unwrap_or(0))))
+        .collect()
+}
+
+/// Ids of OpenVINO's pre-converted repos whose name starts with `prefix` (e.g. `Qwen3-`).
+pub fn search_openvino(prefix: &str) -> Vec<String> {
+    let Ok(client) = reqwest::blocking::Client::builder()
+        .user_agent(concat!("rustai/", env!("CARGO_PKG_VERSION")))
+        .build()
+    else {
+        return Vec::new();
+    };
+    let url = format!("{HUB}/api/models?author=OpenVINO&search={prefix}&limit=100");
+    let Ok(list) = client
+        .get(url)
+        .send()
+        .and_then(|r| r.json::<Vec<serde_json::Value>>())
+    else {
+        return Vec::new();
+    };
+    let want = format!("openvino/{}-", prefix.to_lowercase());
+    list.iter()
+        .filter_map(|m| m["id"].as_str())
+        .filter(|id| id.to_lowercase().starts_with(&want))
+        .map(str::to_string)
+        .collect()
+}
+
 pub fn fetch_json(repo: &str, file: &str) -> Result<serde_json::Value> {
     let client = reqwest::blocking::Client::new();
     let mut req = client.get(file_url(repo, file));

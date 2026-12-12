@@ -12,7 +12,8 @@ use openvino_genai_sys::Api;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::{
-    ChatMessage, Device, EngineOptions, GenParams, GenStats, Image, ModelKind, Pipeline, ToolCall,
+    ChatMessage, Device, DraftTarget, EngineOptions, GenParams, GenStats, Image, ModelKind,
+    Pipeline, ToolCall,
 };
 
 #[derive(Debug)]
@@ -36,7 +37,7 @@ pub enum Event {
 }
 
 enum Job {
-    Generate(GenJob),
+    Generate(Box<GenJob>),
     /// Free the pipeline if `model_id` (or any model, if None) is loaded; reply when done.
     Unload(Option<String>, mpsc::Sender<()>),
 }
@@ -50,6 +51,19 @@ pub struct Target {
     pub device: Device,
     /// OpenVINO device string, e.g. "NPU", "CPU", "GPU.0".
     pub ov_device: String,
+    /// Draft model for speculative decoding (large text models).
+    pub draft: Option<DraftTarget>,
+    /// GGUF models: run by llama.cpp instead of OpenVINO.
+    pub llama: Option<LlamaJob>,
+}
+
+/// A GGUF model to start on llama-server, with status notes to show first (draft placement).
+#[derive(Debug, Clone)]
+pub struct LlamaJob {
+    pub target: crate::llama::server::LlamaTarget,
+    pub notes: Vec<String>,
+    /// Shown when the server is up with a draft, e.g. "draft qwen3-0.6b-gguf on CUDA0".
+    pub draft_label: Option<String>,
 }
 
 struct GenJob {
@@ -132,7 +146,7 @@ impl Engine {
             cancel: cancel.clone(),
             events: etx,
         };
-        if let Err(mpsc::SendError(Job::Generate(job))) = self.tx.send(Job::Generate(job)) {
+        if let Err(mpsc::SendError(Job::Generate(job))) = self.tx.send(Job::Generate(Box::new(job))) {
             let _ = job
                 .events
                 .send(Event::Error("engine thread has stopped".into()));
@@ -156,7 +170,7 @@ fn run(
         |v: Option<(String, Device)>| *slot.lock().unwrap_or_else(|e| e.into_inner()) = v;
     for job in rx {
         let job = match job {
-            Job::Generate(j) => j,
+            Job::Generate(j) => *j,
             Job::Unload(id, done) => {
                 if id.is_none()
                     || loaded
@@ -183,6 +197,7 @@ fn run(
                 Device::Npu => "first load compiles the model and can take a few minutes",
                 Device::Igpu => "first load compiles GPU kernels and can take a while",
                 Device::Cpu => "large models take a while to read into memory",
+                Device::Dgpu => "the model is read into GPU memory",
             };
             let _ = job.events.send(Event::Status(format!(
                 "Loading {} on {} ({})… ({note})",
@@ -191,7 +206,19 @@ fn run(
                 t.ov_device
             )));
             let started = Instant::now();
-            match Pipeline::create(api, &t.model_dir, t.kind, t.device, &t.ov_device, opts) {
+            let say = |s: String| {
+                let _ = job.events.send(Event::Status(s));
+            };
+            let created = match &t.llama {
+                Some(job) => load_llama(api, t, job, &say),
+                None => match load_speculative(api, opts, t, &say) {
+                    Some(p) => Ok(p),
+                    None => {
+                        Pipeline::create(api, &t.model_dir, t.kind, t.device, &t.ov_device, opts)
+                    }
+                },
+            };
+            match created {
                 Ok(p) => {
                     let secs = started.elapsed().as_secs_f32();
                     tracing::info!(model = %t.model_id, device = %t.device, secs, "model loaded");
@@ -253,6 +280,111 @@ fn opens_think(template: &str) -> bool {
     };
     let prompt = &template[at..];
     prompt.contains(r"'<think>\n'") || prompt.contains(r#""<think>\n""#)
+}
+
+/// Start llama-server for a GGUF model, with its draft if it has one; if the server won't start
+/// with the draft, start it without.
+fn load_llama<'a>(
+    api: &'a Api,
+    t: &Target,
+    job: &LlamaJob,
+    say: &dyn Fn(String),
+) -> Result<Pipeline<'a>> {
+    use crate::llama::server::LlamaServer;
+    for n in &job.notes {
+        say(n.clone());
+    }
+    if let Some(label) = &job.draft_label {
+        say(format!("Speculative decoding: trying {label}…"));
+        match LlamaServer::start(&job.target) {
+            Ok(s) => {
+                say(format!("Speculative decoding on: {} → {label}", t.model_id));
+                return Ok(Pipeline::from_llama(api, s));
+            }
+            Err(e) => {
+                tracing::warn!("llama-server with draft failed: {e:#}");
+                say(format!("Draft failed ({e:#}); loading without it"));
+            }
+        }
+    }
+    let mut plain = job.target.clone();
+    plain.draft = None;
+    plain.extra_backend = None;
+    Ok(Pipeline::from_llama(api, LlamaServer::start(&plain)?))
+}
+
+/// Load `t` with its draft model, trying the draft devices in order (the first that compiles
+/// wins). `None` means: no draft, no shim, or every device failed — load normally instead.
+fn load_speculative<'a>(
+    api: &'a Api,
+    opts: &EngineOptions,
+    t: &Target,
+    say: &dyn Fn(String),
+) -> Option<Pipeline<'a>> {
+    let draft = t.draft.as_ref()?;
+    let Some(spec) = &opts.spec else {
+        say(format!(
+            "Speculative decoding unavailable (rustai_spec.dll was not built); running {} without draft {}",
+            t.model_id, draft.model_id
+        ));
+        return None;
+    };
+    if let Some(note) = &draft.order_note {
+        say(note.clone());
+    }
+    for d in &draft.devices {
+        let (dev, ov) = match &d.resolved {
+            Ok(v) => v,
+            Err(why) => {
+                tracing::info!(device = %d.label, why, "draft device skipped");
+                say(format!("Draft on {}: skipped ({why})", d.label.to_uppercase()));
+                continue;
+            }
+        };
+        let what = if draft.mtp {
+            "its built-in MTP head".to_string()
+        } else {
+            format!("draft {}", draft.model_id)
+        };
+        say(format!(
+            "Speculative decoding: trying {what} on {} ({ov})…",
+            d.label.to_uppercase()
+        ));
+        let t0 = Instant::now();
+        match Pipeline::create_spec(
+            api,
+            spec,
+            &t.model_dir,
+            t.kind,
+            t.device,
+            &t.ov_device,
+            &draft.model_dir,
+            *dev,
+            ov,
+            // MTP on hybrid (linear-attention) models can only sample without prefix caching.
+            draft.mtp,
+            opts,
+        ) {
+            Ok(p) => {
+                tracing::info!(draft = %draft.model_id, device = %d.label, secs = t0.elapsed().as_secs_f32(), "speculative pipeline ready");
+                say(format!(
+                    "Speculative decoding on: {} → {what} on {}",
+                    t.model_id,
+                    d.label.to_uppercase()
+                ));
+                return Some(p);
+            }
+            Err(e) => {
+                tracing::warn!(device = %d.label, "draft load failed: {e:#}");
+                say(format!("Draft on {} failed: {e:#}", d.label.to_uppercase()));
+            }
+        }
+    }
+    say(format!(
+        "No device could run draft {}; running {} without speculative decoding",
+        draft.model_id, t.model_id
+    ));
+    None
 }
 
 #[cfg(test)]

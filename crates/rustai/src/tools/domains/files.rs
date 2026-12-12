@@ -195,7 +195,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "list_directory",
             group: "files",
-            description: "List files and folders in an allowed folder (Documents, Downloads, Desktop by default), with sizes and dates; optional glob filter and recursion.",
+            description: "List files and folders in an allowed folder (the project folder rustAI runs in, Documents, Downloads, Desktop by default; relative paths are inside the project folder), with sizes and dates; optional glob filter and recursion.",
             keywords: "list files folder directory documents downloads desktop find file ls dir",
             params: vec![
                 req(

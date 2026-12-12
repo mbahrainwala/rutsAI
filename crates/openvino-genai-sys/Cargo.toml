@@ -7,3 +7,6 @@ license.workspace = true
 
 [dependencies]
 libloading = "0.8"
+
+[build-dependencies]
+cc = "1"

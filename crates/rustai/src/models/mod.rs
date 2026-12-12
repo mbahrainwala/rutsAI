@@ -3,6 +3,8 @@
 pub mod convert;
 pub mod hub;
 pub mod registry;
+pub mod draft;
+pub mod gguf;
 pub mod support;
 
 pub use registry::{ModelEntry, Registry};
@@ -35,6 +37,16 @@ pub struct PullOptions {
     pub keep_source: bool,
     /// Where it will run; `None` picks NPU for dense text models, CPU otherwise.
     pub device: Option<Device>,
+    /// Find and pull a speculative-decoding draft for large models (`None`: don't).
+    pub speculative: Option<crate::config::SpeculativeConfig>,
+    /// The llama.cpp GPU backend, when this machine has one (NVIDIA/AMD). Models that fit in
+    /// its memory are pulled as GGUF and run there; others fall back to OpenVINO.
+    pub gpu: Option<crate::llama::Resolved>,
+}
+
+/// Memory a GGUF model needs on the GPU: weights plus room for the KV cache and buffers.
+pub fn gguf_gpu_bytes(weights: u64) -> u64 {
+    weights + weights / 10 + 1_000_000_000
 }
 
 /// Total physical memory in bytes.
@@ -115,6 +127,9 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         .trim_end_matches('/');
     if repo.split('/').count() != 2 {
         bail!("expected a Hugging Face repo id like `Qwen/Qwen2.5-7B-Instruct`");
+    }
+    if let Some(entry) = try_pull_gguf(paths, repo, opts, p)? {
+        return Ok(entry);
     }
     p.say(&format!("Looking up {repo}…"));
     let info = hub::repo_info(repo)?;
@@ -240,11 +255,167 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
         kind,
         moe: a.moe,
         added: chrono::Utc::now().to_rfc3339(),
+        draft: None,
+        draft_searched: false,
+        // New weights: earlier speed measurements no longer apply.
+        draft_bench: Default::default(),
+        format: registry::ModelFormat::Openvino,
+        gguf: None,
+        mmproj: None,
     };
+    finish_pull(paths, entry, opts, p)
+}
+
+/// Register a pulled model (keeping a draft chosen earlier) and give it a draft if it is big.
+fn finish_pull(paths: &Paths, entry: ModelEntry, opts: &PullOptions, p: Progress) -> Result<ModelEntry> {
     let mut reg = Registry::load(paths)?;
+    // Re-pulling keeps a draft chosen earlier.
+    let entry = match reg.get(&entry.id) {
+        Some(old) => ModelEntry {
+            draft: old.draft.clone(),
+            draft_searched: old.draft_searched,
+            ..entry
+        },
+        None => entry,
+    };
     reg.upsert(entry.clone());
     reg.save(paths)?;
+    drop(reg);
+
+    if let Some(sc) = &opts.speculative {
+        match draft::ensure_draft(paths, &entry.id, sc, opts.gpu.as_ref(), p) {
+            Ok(_) => {}
+            Err(e) => p.say(&format!(
+                "! Could not set up a speculative decoding draft: {e:#} (the model works without one; retry with `rustai draft {}`)",
+                entry.id
+            )),
+        }
+        if let Some(updated) = Registry::load(paths)?.get(&entry.id) {
+            return Ok(updated.clone());
+        }
+    }
     Ok(entry)
+}
+
+/// Pull a GGUF version of `repo` for the llama.cpp backend when that applies: the machine has
+/// an NVIDIA/AMD GPU and the model fits in its memory (or `--device dgpu` asks for it), or
+/// `repo` is itself a GGUF repo. `Ok(None)` means "use the OpenVINO path".
+fn try_pull_gguf(
+    paths: &Paths,
+    repo: &str,
+    opts: &PullOptions,
+    p: Progress,
+) -> Result<Option<ModelEntry>> {
+    let explicit = opts.device == Some(Device::Dgpu);
+    let is_gguf_repo = repo.to_lowercase().ends_with("-gguf");
+    if !explicit && !is_gguf_repo && (opts.gpu.is_none() || opts.device.is_some()) {
+        return Ok(None);
+    }
+    if is_gguf_repo && matches!(opts.device, Some(Device::Npu | Device::Igpu)) {
+        bail!("{repo} is a GGUF model: it runs on llama.cpp (--device dgpu or cpu), not on the NPU or iGPU");
+    }
+    let Some(gpu) = &opts.gpu else {
+        if explicit || is_gguf_repo {
+            bail!(
+                "{repo}: GGUF models run on llama.cpp, which needs an NVIDIA or AMD GPU here \
+                 (or set [gpu] backend = \"vulkan\" in config.toml)"
+            );
+        }
+        return Ok(None);
+    };
+    p.say(&format!("Looking for a GGUF version of {repo} for {} ({})…", gpu.device.name, gpu.backend));
+    let Some((grepo, _info, files)) = gguf::find_repo(repo, false)? else {
+        if explicit || is_gguf_repo {
+            bail!("no GGUF version of {repo} found on Hugging Face");
+        }
+        p.say("  No GGUF version found; using OpenVINO instead.");
+        return Ok(None);
+    };
+    let gb = |b: u64| b as f64 / 1e9;
+    let need = gguf_gpu_bytes(files.bytes);
+    let fits = need <= gpu.device.total_bytes;
+    let device = match opts.device {
+        Some(Device::Cpu) => Device::Cpu,
+        _ if fits => Device::Dgpu,
+        _ if explicit && opts.force => {
+            p.say(&format!(
+                "! ~{:.1} GB doesn't fit in {:.1} GB of GPU memory; llama.cpp will keep part of it on the CPU (--force)",
+                gb(need),
+                gb(gpu.device.total_bytes)
+            ));
+            Device::Dgpu
+        }
+        _ if explicit => bail!(
+            "{grepo} ({}) needs ~{:.1} GB but {} has {:.1} GB. Use --force to run it partly on the CPU, \
+             or leave out --device to use OpenVINO on the CPU/iGPU",
+            files.quant,
+            gb(need),
+            gpu.device.name,
+            gb(gpu.device.total_bytes)
+        ),
+        _ if is_gguf_repo => Device::Cpu,
+        _ => {
+            p.say(&format!(
+                "  {grepo} ({}) needs ~{:.1} GB, more than the {:.1} GB on {}: using OpenVINO on the CPU/iGPU instead.",
+                files.quant,
+                gb(need),
+                gb(gpu.device.total_bytes),
+                gpu.device.name
+            ));
+            return Ok(None);
+        }
+    };
+    p.say(&format!(
+        "✓ {grepo} · {} · {:.1} GB · runs on {} ({})",
+        files.quant,
+        gb(files.bytes),
+        if device == Device::Dgpu { gpu.device.name.as_str() } else { "the CPU" },
+        gpu.backend
+    ));
+    if !grepo.eq_ignore_ascii_case(repo) {
+        p.say(&format!(
+            "  (the GGUF version, instead of {repo}; add --device cpu or --device igpu to pull {repo} for OpenVINO)"
+        ));
+    }
+    let entry = pull_gguf(paths, &grepo, &files, device, p)?;
+    finish_pull(paths, entry, opts, p).map(Some)
+}
+
+/// Download a GGUF model's files and register it.
+fn pull_gguf(
+    paths: &Paths,
+    repo: &str,
+    files: &gguf::GgufFiles,
+    device: Device,
+    p: Progress,
+) -> Result<ModelEntry> {
+    let id = registry::id_for_repo(repo);
+    let out = paths.models().join(&id);
+    let mut list = files.weights.clone();
+    list.extend(files.mmproj.clone());
+    hub::download_files(repo, &list, &out, p)?;
+    let meta = gguf::read_meta(&out.join(&files.weights[0]))?;
+    gguf::write_sidecars(&out, &meta)?;
+    Ok(ModelEntry {
+        id,
+        repo: repo.to_string(),
+        size_bytes: registry::dir_size(&out),
+        path: out,
+        model_type: meta.architecture,
+        preconverted: true,
+        device,
+        kind: if files.mmproj.is_some() {
+            ModelKind::Vlm
+        } else {
+            ModelKind::Llm
+        },
+        moe: false,
+        added: chrono::Utc::now().to_rfc3339(),
+        format: registry::ModelFormat::Gguf,
+        gguf: Some(files.weights[0].clone()),
+        mmproj: files.mmproj.clone(),
+        ..Default::default()
+    })
 }
 
 /// Move an installed model to another device. Warns (via the returned notes) when the model was
@@ -263,6 +434,23 @@ pub fn set_device(
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
+    let gguf = m.format == registry::ModelFormat::Gguf;
+    match (gguf, device) {
+        (false, Device::Dgpu) => bail!(
+            "'{id}' is an OpenVINO model; discrete GPUs run GGUF models through llama.cpp. \
+             Pull it again with `--device dgpu` to get its GGUF version"
+        ),
+        (true, Device::Npu | Device::Igpu) => bail!(
+            "'{id}' is a GGUF model: it runs on llama.cpp (dgpu or cpu), not on the NPU or iGPU"
+        ),
+        (true, _) => {
+            m.device = device;
+            reg.upsert(m.clone());
+            reg.save(paths)?;
+            return Ok((m, Vec::new()));
+        }
+        _ => {}
+    }
     let a = support::assess(&cfg);
     let mut notes = check_fit(&a, device, m.size_bytes, total_ram(), force)?;
     if device == Device::Npu && !is_npu_layout(&m.path) {
@@ -297,8 +485,12 @@ pub fn remove(paths: &Paths, id: &str) -> Result<ModelEntry> {
 }
 
 /// (bits, group_size) of the main weights, from the hint optimum leaves in openvino_config.json.
+/// Falls back to the `rt_info` NNCF writes into the IR (`<group_size value="128" />`), since
+/// many pre-converted repos ship no openvino_config.json.
 fn quant_layout(dir: &std::path::Path) -> Option<(Option<i64>, Option<i64>)> {
-    let text = std::fs::read_to_string(dir.join("openvino_config.json")).ok()?;
+    let Ok(text) = std::fs::read_to_string(dir.join("openvino_config.json")) else {
+        return quant_layout_from_ir(dir);
+    };
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let q = &v["quantization_config"];
     // VLM exports nest per-submodel configs.
@@ -310,8 +502,28 @@ fn quant_layout(dir: &std::path::Path) -> Option<(Option<i64>, Option<i64>)> {
     Some((q["bits"].as_i64(), q["group_size"].as_i64()))
 }
 
+fn quant_layout_from_ir(dir: &std::path::Path) -> Option<(Option<i64>, Option<i64>)> {
+    let xml = ["openvino_model.xml", "openvino_language_model.xml"]
+        .iter()
+        .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())?;
+    let value = |tag: &str| -> Option<String> {
+        let start = xml.rfind(&format!("<{tag} value=\""))? + tag.len() + 9;
+        let end = xml[start..].find('"')? + start;
+        Some(xml[start..end].to_string())
+    };
+    let mode = value("mode")?;
+    let bits = if mode.starts_with("int4") {
+        Some(4)
+    } else if mode.starts_with("int8") {
+        Some(8)
+    } else {
+        None
+    };
+    Some((bits, value("group_size").and_then(|g| g.parse().ok())))
+}
+
 /// The NPU works best with symmetric channel-wise INT4.
-fn is_npu_layout(dir: &std::path::Path) -> bool {
+pub fn is_npu_layout(dir: &std::path::Path) -> bool {
     match quant_layout(dir) {
         Some((bits, group)) => bits == Some(4) && group.is_none_or(|g| g == -1),
         None => true, // unknown: don't nag

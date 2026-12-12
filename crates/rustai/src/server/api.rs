@@ -57,6 +57,8 @@ pub fn devices_json(app: &App) -> Value {
         "igpu": app.devices.igpu,
         "cpu": true,
         "excluded": app.devices.excluded,
+        "backend": app.config.gpu.wanted_backend(),
+        "gpus": crate::gpu::detect(),
     })
 }
 

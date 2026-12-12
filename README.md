@@ -1,15 +1,23 @@
 # rustAI
 
 rustAI is a personal AI assistant written in Rust. It runs open-weight Hugging Face language models
-locally, through OpenVINO GenAI, on the parts of an Intel Core Ultra chip that share system memory:
+locally. On Intel machines it uses OpenVINO GenAI on the parts of an Intel Core Ultra chip that share
+system memory:
 
 - **NPU** (Intel AI Boost): the default, for dense text models up to about 8B parameters
 - **CPU**: for Mixture-of-Experts, hybrid-attention and vision-language models, and anything too big
   for the NPU that still fits in RAM
 - **Integrated GPU** (Intel Graphics): the same kinds of models, if they fit in about half of RAM
 
-All three use the same DRAM, so weights and the KV cache never cross PCIe. **A discrete GPU (such as
-an NVIDIA RTX) is never used.** OpenVINO can see it, but rustAI identifies it and excludes it.
+All three use the same DRAM, so weights and the KV cache never cross PCIe.
+
+**NVIDIA and AMD GPUs** are used through **llama.cpp** instead, picked automatically:
+- **CUDA** on NVIDIA cards
+- **ROCm** on AMD cards that ROCm supports on Windows
+- **Vulkan** on other AMD cards
+
+Models that fit in the card's memory are pulled in GGUF format and run there. Others still run on
+OpenVINO. See [3.9](#39-nvidia-and-amd-gpus-llamacpp).
 
 **Features**
 
@@ -20,6 +28,13 @@ an NVIDIA RTX) is never used.** OpenVINO can see it, but rustAI identifies it an
   in memory, then downloads it and converts it to INT4 for that device
 - **`rai`**, a separate lightweight client. It connects to a rustAI server on this machine or anywhere
   on your network, and can chat, ask questions, manage models remotely and switch between servers.
+- **NVIDIA/AMD GPU support** through llama.cpp (CUDA, ROCm or Vulkan), chosen automatically
+- **Speculative decoding** for models of 9B parameters and up: a small draft model (or the model's own
+  multi-token-prediction head) proposes tokens that the big model checks in one pass, typically
+  doubling generation speed. A matching draft is found and downloaded automatically.
+- **Coding agent** (`rustai code` / `rai code`): a Claude Code-style assistant that works on long
+  tasks in a folder. It reads and edits files, runs commands, keeps a todo list and asks before
+  changing anything.
 
 There are two programs:
 
@@ -33,13 +48,14 @@ There are two programs:
 ## Contents
 
 1. [Requirements](#1-requirements)
-2. [Installation](#2-installation)
-3. [Getting a model](#3-getting-a-model), including [devices](#36-devices-npu-cpu-igpu) and [images](#37-vision-language-models-and-images)
+2. [Installation](#2-installation), including [redistributing as a zip](#24-redistributing-rustai-as-a-zip)
+3. [Getting a model](#3-getting-a-model), including [devices](#36-devices-npu-cpu-igpu), [images](#37-vision-language-models-and-images), [speculative decoding](#38-speculative-decoding-for-big-models) and [NVIDIA/AMD GPUs](#39-nvidia-and-amd-gpus-llamacpp)
 4. [Chatting in the terminal](#4-chatting-in-the-terminal)
 5. [Web UI and API server](#5-web-ui-and-api-server), including [remote access and API keys](#54-remote-access-and-api-keys)
    - [5b. The `rai` client (local or remote)](#5b-the-rai-client-local-or-remote)
    - [5c. Built-in tools](#5c-built-in-tools)
    - [5d. Running as a Windows service](#5d-running-as-a-windows-service) ([step by step](#installing-the-service-step-by-step))
+   - [5e. Coding agent](#5e-coding-agent-rustai-code--rai-code)
 6. [Personas](#6-personas)
 7. [Managing models](#7-managing-models)
 8. [Configuration](#8-configuration)
@@ -54,10 +70,11 @@ There are two programs:
 
 | Requirement | Notes |
 |---|---|
+| **NVIDIA or AMD GPU** (optional) | Just the normal graphics driver. rustAI downloads the matching llama.cpp build (CUDA, ROCm or Vulkan) itself. |
 | **Windows 11** on an **Intel Core Ultra** CPU with an NPU | Developed on a Core Ultra 9 275HX (NPU 3720). Lunar Lake and Arrow Lake NPUs work too. |
 | **Intel NPU driver** | Device Manager must show **Intel(R) AI Boost** under *Neural processors*. Get the latest driver from Intel or your laptop maker. |
 | **Rust 1.88 or newer** | Install from <https://rustup.rs>. Check with `rustc --version`. |
-| **Visual Studio Build Tools** (C++ workload) | Rust's MSVC toolchain needs these. rustup offers to install them. |
+| **Visual Studio Build Tools** (C++ workload) | Rust's MSVC toolchain needs these. rustup offers to install them. The same C++ compiler also builds the optional speculative-decoding library (see [3.8](#38-speculative-decoding-for-big-models)). |
 | **Python 3.10 or newer** on `PATH` | Used **only** to convert models; inference needs no Python. Not needed if you only use pre-converted OpenVINO models. |
 | **Disk space** | About 1 GB for the runtime, about 3 GB for the conversion tools, plus about 0.6 GB per 1B model parameters. Conversion temporarily needs room for the original download as well. |
 | **CPU** | Minimum: a **64-bit CPU with 4 cores**. rustAI leaves two cores free for your other work, so more cores mean faster CPU models (see `cpu_threads` in [Configuration](#8-configuration)). |
@@ -91,6 +108,13 @@ target\debug\rustaiWinservice.exe   target\release\rustaiWinservice.exe
 | `./build.sh [--test]` | Same, for Linux/macOS (useful for building `rai` there) |
 
 To build a single profile directly, use `cargo build --workspace` or `cargo build --workspace --release`.
+
+If the OpenVINO GenAI runtime is installed (`rustai setup`, below) when you build, the build also
+compiles **`rustai_spec.dll`**, a small C++ library needed for
+[speculative decoding](#38-speculative-decoding-for-big-models), and places it next to `rustai.exe`.
+On a first build, run `rustai setup` and then build again to get it. Without it, everything else
+works normally, but without speculative decoding. The build prints a `warning:` explaining why
+the library was skipped.
 
 To run `rustai` and `rai` from anywhere, either add the release folder to your `PATH`:
 
@@ -144,6 +168,55 @@ rustAI home:     C:\Users\<you>\AppData\Local\rustAI
 ```
 
 If **NPU** is missing from the device list, see [Troubleshooting](#10-troubleshooting).
+
+### 2.4 Redistributing rustAI as a zip
+
+To give rustAI to someone without having them build it, zip these files from `target\release\`
+after a release build (`.\build.ps1`) that includes `rustai_spec.dll`:
+
+| File | Needed? | What it is |
+|---|---|---|
+| `rustai.exe` | **Required** | Server, CLI, web UI, coding agent. The web UI and tool reference data are built into it. |
+| `rustai_spec.dll` | **Required for speculative decoding** on OpenVINO models | Must sit in the same folder as `rustai.exe` (or set `RUSTAI_SPEC_DLL`). Without it, everything else works, but there's no speculative decoding on the NPU/CPU/iGPU. GGUF models on NVIDIA/AMD GPUs don't need it. |
+| `rai.exe` | Optional | The lightweight client for local or remote servers ([5b](#5b-the-rai-client-local-or-remote)) |
+| `rustaiWinservice.exe` | Optional | Runs the server as a Windows service ([5d](#5d-running-as-a-windows-service)) |
+| `README.md` | Recommended | These instructions |
+
+Example:
+
+```powershell
+$files = 'rustai.exe', 'rustai_spec.dll', 'rai.exe', 'rustaiWinservice.exe' |
+    ForEach-Object { "target\release\$_" }
+Compress-Archive -Path ($files + 'README.md') -DestinationPath rustAI-windows-x64.zip -Force
+```
+
+**Leave out** everything else in `target\release\`: `*.pdb`, `*.d`, `*.rlib`, `deps\`, `build\`,
+`incremental\` and `.fingerprint\` are build leftovers. Also leave out `%LOCALAPPDATA%\rustAI`:
+it holds your models, chats, settings and API key.
+
+**Don't put these in the zip.** Each machine fetches them itself:
+
+| What | How it arrives |
+|---|---|
+| OpenVINO GenAI runtime (~260 MB) | `rustai setup` downloads it (or `--archive <zip>` uses one you supply) |
+| llama.cpp (`llama-server`, CUDA/ROCm/Vulkan build) | `rustai setup` or the first GGUF load downloads the build that matches the machine's GPU |
+| Python conversion venv | `rustai setup` creates it. It needs Python 3.10+ installed. Skip it with `--skip-venv` if only pre-converted `OpenVINO/*` and GGUF models will be used. |
+| Models, drafts | `rustai pull …`. Missing speculative decoding drafts are fetched automatically at startup. |
+| PDFium | Downloaded on first PDF use |
+
+**On the receiving machine:**
+
+1. Install the **Microsoft Visual C++ Redistributable 2015–2022 (x64)** if it isn't already there
+   (`vc_redist.x64.exe` from Microsoft). `rustai.exe`, `rai.exe` and `rustaiWinservice.exe` need
+   `VCRUNTIME140.dll`. `rustai_spec.dll` also needs `MSVCP140.dll` and `VCRUNTIME140_1.dll`.
+   Most PCs already have it.
+2. Unzip to a folder such as `C:\rustAI` (not `Program Files` if the service will be installed by
+   another user), and optionally add it to `PATH`.
+3. Run `rustai setup`, then `rustai doctor`.
+4. Pull a model and start chatting (section 3).
+
+`rustai_spec.dll` is compiled against OpenVINO GenAI 2026.5.1, the version `rustai setup`
+installs. Rebuild it whenever the pinned runtime version changes.
 
 ---
 
@@ -304,6 +377,189 @@ rustai pull meta-llama/Llama-3.2-3B-Instruct
 ```
 
 The token is sent only to huggingface.co.
+
+### 3.8 Speculative decoding for big models
+
+Big models generate slowly, because every token reads all of the weights. With speculative decoding,
+a small, fast **draft** proposes several tokens (5 by default) and the big model checks them all in
+one pass, keeping the ones it agrees with. The output is the same as without a draft, just faster.
+
+**It's automatic.** For any model of **9B parameters or more**, rustAI finds a draft when you pull
+the model, or when `serve` / `chat` start and find a big model without one:
+
+| Big model | Draft used | Download |
+|---|---|---|
+| Qwen3.5 / Qwen3.6 / Qwen3.8 exports with an `openvino_mtp_model.xml` | Its own built-in **multi-token-prediction (MTP)** head | None |
+| Qwen3 (8B–32B) | `OpenVINO/Qwen3-0.6B-int4-ov` (or 1.7B) | ~0.4–1 GB |
+| Qwen2.5 | `OpenVINO/Qwen2.5-0.5B-Instruct-int4-ov` (or 1.5B) | ~0.3–1 GB |
+| Llama 3.x | `OpenVINO/Llama-3.2-1B-Instruct-int4-ov` | ~0.7 GB |
+| Others | Searches the `OpenVINO/` organization on Hugging Face for a smaller model of the same family (at most 2B and a quarter of the big model's size) with the same tokenizer | varies |
+
+If no compatible draft is found, the model simply runs without one. The size is read from the model
+name (for example `-14B`) or estimated from its config.
+
+**Draft device order.** The draft runs on the first device that works, in this order:
+
+1. **Discrete GPU (dGPU)**: an Intel Arc card is used. NVIDIA and AMD cards are detected and
+   reported, but skipped, because OpenVINO can't drive them.
+2. **iGPU**
+3. **NPU**: only for drafts in the NPU's channel-wise INT4 format (`*-int4-cw-ov`). Group-wise
+   INT4 takes too long to compile on the NPU, and the INT8 exports tested failed on it.
+4. **CPU**
+
+**The NPU goes ahead of the iGPU when it's faster.** This only applies when both can run the draft:
+- **Measured speeds come first.** `rustai draft <model>` measures the draft on each device
+  automatically when both could host it, and `--bench` measures again whenever you like.
+- **Without measurements, peak compute decides.** rustAI compares the FP16 throughput OpenVINO
+  reports for each device (`DEVICE_GOPS`).
+- **A device that failed its benchmark counts as 0 tok/s**, so it's tried last.
+
+On load, rustAI reports each step. For example, with a channel-wise INT4 draft that measured faster
+on the NPU:
+
+```
+Draft on DGPU: skipped (no discrete GPU found)
+NPU tried before iGPU: measured 31.0 vs 24.5 tok/s for my-draft-int4-cw-ov
+Speculative decoding: trying draft my-draft-int4-cw-ov on NPU (NPU)…
+Speculative decoding on: qwen3-14b-int4-ov → draft my-draft-int4-cw-ov on NPU
+```
+
+`rustai draft --bench` prints a table like this one:
+
+```
+Measuring draft 'qwen3-0.6b-int8-ov' on each device:
+  DGPU  skipped (no discrete GPU found)
+  IGPU  29.6 tok/s
+  NPU   failed: generation failed: unknown exception (-17)
+  CPU   26.0 tok/s
+```
+
+MTP heads run only on the CPU or iGPU, on the **same device as the big model**. If no device
+works, the model loads without speculative decoding. Answers end with
+`· draft accepted N%`, the share of proposed tokens the big model kept.
+
+**Managing drafts:**
+
+```powershell
+rustai draft qwen3-14b-int4-ov                              # find (and pull) a draft now
+rustai draft qwen3-14b-int4-ov --repo OpenVINO/Qwen3-1.7B-int4-ov   # use a specific draft
+rustai draft qwen3-14b-int4-ov --off                        # run without speculative decoding
+rustai draft qwen3-14b-int4-ov --bench                      # measure the draft on each device
+rustai list                                                 # shows "└ speculative draft: …"
+```
+
+Settings are under [`[speculative]`](#8-configuration). Measured on a Core Ultra 7 165U (32 GB):
+
+| Model | Without draft | With draft |
+|---|---|---|
+| Qwen3-14B INT4 on CPU, Qwen3-0.6B draft on iGPU | ~2 tok/s | 4.3 tok/s (~60% accepted) |
+| Qwen3.5-9B INT4 on iGPU, its MTP head | 6.6 tok/s | 11.6–13.2 tok/s (~80% accepted) |
+
+> A separate small Qwen3.5 model (e.g. 0.8B) **can't** be the draft for a Qwen3.5 model: OpenVINO
+> treats any Qwen3.5 draft as an MTP head and fails. Use the built-in MTP head instead.
+
+### 3.9 NVIDIA and AMD GPUs (llama.cpp)
+
+OpenVINO only drives Intel hardware. When rustAI finds an NVIDIA or AMD graphics card, it runs
+models on it through [llama.cpp](https://github.com/ggml-org/llama.cpp) instead. Nothing needs to
+be set up by hand.
+
+**Which backend.** rustAI reads the installed graphics cards from Windows (name and memory) and
+picks one:
+
+| GPU found | Backend | Downloaded build |
+|---|---|---|
+| NVIDIA (driver supports CUDA 13) | **CUDA** | llama.cpp CUDA 13.5 + CUDA runtime (~660 MB) |
+| NVIDIA (older driver, CUDA 12) | **CUDA** | llama.cpp CUDA 12.4 + CUDA runtime (~770 MB) |
+| AMD with ROCm support on Windows: RX 6800/6900/6950, RX 7000, RX 9000, Radeon PRO W6800/W7000/W9000, Strix Halo | **ROCm** (HIP) | llama.cpp ROCm 10.0 (~315 MB) |
+| Other AMD cards | **Vulkan** | llama.cpp Vulkan (~40 MB) |
+| Intel only | **OpenVINO** | (unchanged) |
+
+- **Download:** the llama.cpp build (`b12977`, pinned) is downloaded by `rustai setup`,
+  or on the first GPU pull. Every file is checked against its SHA-256 before it is unpacked.
+- **Fallback:** if the CUDA or ROCm build can't see the card (old driver, unsupported chip), rustAI
+  switches to the Vulkan build. If Vulkan sees no GPU either, models stay on OpenVINO.
+- **Override:** set the backend in [`[gpu]`](#8-configuration).
+
+**Pulling.** On a machine with such a GPU, `rustai pull <repo>` first looks for a **GGUF** version
+of the model:
+1. **The repo itself**, if it already holds GGUF files.
+2. **`<org>/<name>-GGUF`** from the model's own organization.
+3. **The best-known publishers**: unsloth, bartowski, lmstudio-community, ggml-org.
+
+It picks **Q4_K_M** when available (Q8_0 for small drafts) and checks the card's memory:
+
+| Model | Result |
+|---|---|
+| Fits in GPU memory (weights + ~10% + 1 GB for the context) | GGUF, runs on the GPU (device `dgpu`) |
+| Too big | The normal OpenVINO pull, on the CPU/iGPU |
+| No GGUF version found | The normal OpenVINO pull |
+
+Options:
+
+```powershell
+rustai pull Qwen/Qwen3-14B                      # GGUF on the GPU if it fits, else OpenVINO
+rustai pull Qwen/Qwen3-14B --device dgpu        # GGUF on the GPU (error if it doesn't fit)
+rustai pull Qwen/Qwen3-32B --device dgpu --force   # GGUF, partly on the CPU when it doesn't fit
+rustai pull Qwen/Qwen3-14B --device cpu         # OpenVINO on the CPU, ignoring the GPU
+rustai pull unsloth/Qwen3-14B-GGUF              # a specific GGUF repo
+rustai device qwen3-14b-gguf cpu                # run a GGUF model with llama.cpp on the CPU
+```
+
+GGUF models are listed with `text·gguf` (or `vision·gguf`) in `rustai list`. They work everywhere
+other models do: chat, the API, the web UI, tools and the coding agent. Vision GGUF models
+download their `mmproj` projector too.
+
+**How it runs.** Loading a GGUF model starts llama.cpp's `llama-server` on a private localhost
+port:
+- **GPU memory:** a model that fits (weights + ~10% + 1 GB) is loaded entirely on the GPU
+  (`-ngl all`). llama.cpp's own `-ngl auto` keeps ~2 GiB free and so left a 9B model partly on the CPU
+  on an 8 GB card, at about a third of the speed. A model that doesn't fit (`--force`) uses `-ngl auto`.
+- **Vision projector:** it runs on the GPU only when the card has room to spare, and otherwise on the
+  CPU. Only reading images is slower then. On an 8 GB card, putting it on the GPU too pushed
+  generation from 55 down to 40 tok/s.
+- **Context window:** `[gpu] ctx_size`, 16384 tokens by default.
+- **Behaviour:** chat templates, tool calls and `<think>` reasoning behave as they do with OpenVINO.
+- **Log:** the server's output goes to `<data>\logs\llama-<model>.log`.
+- **Unloading:** switching models, or unloading one, stops the server.
+
+**Speculative decoding** works the same way: a GGUF model of 9B+ gets a GGUF draft automatically
+(e.g. `Qwen/Qwen3-0.6B-GGUF` for Qwen3, `unsloth/Qwen3.5-0.8B-GGUF` for Qwen3.5). This includes
+vision GGUF models such as Qwen3.5. A draft is downloaded without its vision projector, because it
+only proposes text. Drafts are checked against the main model's architecture and vocabulary, and a
+candidate that doesn't match is removed again. At startup (`rustai chat`, `rustai serve`), a GGUF
+model with no usable draft gets one in the background: either it was never searched for, or its
+recorded draft is gone or isn't GGUF. The draft is used from the next load on. The draft runs:
+- **On the same GPU** when both models fit in its memory
+- **Otherwise on the CPU**
+
+The iGPU and NPU are skipped, because a llama.cpp draft runs inside the main model's server. If the
+server won't start with the draft, the model loads without it.
+
+**No draft for hybrid (recurrent) models** such as Qwen3.5, Mamba/SSM, RWKV or LFM2. rustAI spots them
+by their `<arch>.ssm.*` / `.wkv.*` / `.shortconv.*` GGUF keys. llama.cpp has to roll back their
+recurrent state on every rejected draft token, which costs more than the draft saves. Measured on an
+RTX 5060 Laptop GPU with Qwen3.5-9B Q4_K_M: 55 tok/s alone, 31–35 tok/s with a Qwen3.5-0.8B draft,
+even when every draft token was accepted. These models load without their draft, and the load
+messages say why.
+
+`rustai doctor` lists the GPUs found and the devices llama.cpp sees.
+
+**Tested** (llama.cpp `b12977`, Vulkan, Intel Core Ultra 7 165U iGPU, `[gpu] backend = "vulkan"`):
+- GPU detection, the backend choice and `rustai doctor` output.
+- Downloading the llama.cpp build, checking its SHA-256 and unpacking it.
+- llama.cpp seeing the iGPU (`Vulkan0`, 18 GB).
+- Finding `Qwen/Qwen3-4B-GGUF` (Q4_K_M) for `rustai pull Qwen/Qwen3-4B`.
+- Directly against `llama-server`, with Qwen3-1.7B Q4_K_M and a Qwen3-0.6B Q8_0 draft: streaming, tool calls returned as structured `tool_calls`, and draft statistics (62% of draft tokens accepted).
+- End to end on an NVIDIA GeForce RTX 5060 Laptop GPU (8.5 GB, CUDA): `rustai pull Qwen/Qwen3.5-9B
+  --device dgpu` (→ `unsloth/Qwen3.5-9B-GGUF` Q4_K_M + vision projector), `rustai draft` picking
+  `unsloth/Qwen3.5-0.8B-GGUF` Q8_0, and `rustai ask` on the GPU (~50% of draft tokens accepted, but
+  slower than no draft, so hybrid models now skip it). With every layer on the GPU and the vision
+  projector on the CPU: 42 tok/s over 1,024 tokens, the same as llama-server run by hand, up from 19.
+
+> **CUDA tested on one NVIDIA laptop GPU (above); ROCm not yet tested on real AMD hardware.** The ROCm
+> path uses the same code, with a different llama.cpp build and device name (`ROCm0`). Please report
+> any problems.
 
 ---
 
@@ -539,6 +795,7 @@ Linux, and `~/Library/Application Support/rustAI/rai.toml` on macOS. `RAI_CONFIG
 | `rai show <id>` | Print a conversation (an id prefix works) |
 | `rai delete <id>` | Delete a conversation |
 | `rai persona list` / `set <name> <prompt…>` / `rm <name>` | Manage personas on the server |
+| `rai code [-p task] [-m model] [-C dir] [-y] [--max-steps N]` | [Coding agent](#5e-coding-agent-rustai-code--rai-code) in a folder **on your machine**, using the server's model |
 
 `rai ask` reads from stdin when input is piped, so it works in pipelines:
 
@@ -590,9 +847,12 @@ the web UI. API clients get it as a `<think>…</think>` block at the start of t
 
 **Security.** Tools work under the server's policy, not the model's wishes:
 
-- File tools read only inside `read_dirs` (default: your Documents, Downloads and Desktop) plus files
-  attached to the request. Secrets (`.ssh`, `.env`, key files…) and rustAI's own data are always
-  refused.
+- File tools read only inside `read_dirs` (default: your Documents, Downloads and Desktop), the
+  **project folder rustAI was started in and all its subfolders** (`read_cwd = true`), and files
+  attached to the request. Relative paths such as `src/main.rs` are resolved inside that project
+  folder. The project folder is skipped when it's too broad: a drive root, your home folder itself,
+  or the Windows folder (a service's `System32`). Secrets (`.ssh`, `.env`, key files…) and rustAI's
+  own data are always refused.
 - Files are created or edited only inside `write_dir` (default: `Documents\rustAI`). To edit a file
   elsewhere, the tool saves the edited copy there.
 - Requests from other machines can't touch the server's files unless `remote_file_access = true`;
@@ -726,6 +986,76 @@ On macOS/Linux, run `rustai serve` under launchd or systemd instead.
 
 ---
 
+## 5e. Coding agent (`rustai code` / `rai code`)
+
+A Claude Code-style agent for longer tasks in a folder: fixing a bug, adding a feature, refactoring,
+writing tests. The model plans with a todo list, reads and searches the code, edits files, runs
+commands (builds, tests, git) and keeps going until the task is done.
+
+```powershell
+cd C:\src\my-project
+rustai code                                   # interactive, with the default model
+rustai code -m qwen3.5-9b-int4-ov             # pick a model
+rustai code -p "The tests fail. Run 'npm test', find the bug and fix it."   # one task, then exit
+rai code -s office-pc -C D:\work\app          # same agent, the model runs on a rustAI server
+```
+
+| Option | Effect |
+|---|---|
+| `-p, --prompt <task>` | Run this task and exit (otherwise interactive) |
+| `-m, --model <id>` | Model to use (default: the default model) |
+| `-C, --dir <folder>` | Workspace folder (default: the current folder) |
+| `-y, --yes` | Approve edits and shell commands without asking |
+| `--max-steps <N>` | Most model turns per task (default 40) |
+| `-s`, `--api-key` | `rai code` only: server profile/URL and API key |
+
+**`rai code` runs the tools on your machine.** The server only generates text. File edits and
+commands happen in your local folder, so the server never needs access to your files.
+
+**Tools the agent has**
+
+| Tool | What it does |
+|---|---|
+| `read_file` | Read a file (or a range of lines) with line numbers |
+| `list_dir`, `glob`, `grep` | Explore the folder tree and search file contents (skips `.git`, `target`, `node_modules`, …) |
+| `edit_file` | Replace an exact, unique piece of text in a file |
+| `write_file` | Create or overwrite a file |
+| `run_shell` | Run a command (PowerShell on Windows, `sh` elsewhere) in the workspace, with a 120 s timeout |
+| `todo_write` | Keep the task list shown in the terminal |
+
+**Safety.**
+- All paths are confined to the workspace folder and its subfolders.
+- Before each edit, the agent shows a diff and asks `[y]es / [a]lways / [n]o`. It asks the same
+  before each command.
+- `--yes`, or `/auto on` in a session, approves everything.
+- Ctrl-C stops the current step and returns to the prompt.
+
+**Project instructions.** If the workspace has a `RUSTAI.md`, `AGENTS.md`, `CLAUDE.md` or
+`.rustai/instructions.md`, the agent reads it into its instructions (build commands, conventions…).
+
+**Session commands**
+
+| Command | Effect |
+|---|---|
+| `/clear` | Start over |
+| `/compact` | Summarize the conversation so far to free up context |
+| `/context` | How much of the prompt window is used |
+| `/todos` | Show the task list |
+| `/auto [on\|off]` | Approve edits and commands without asking |
+| `/think [on\|off]` | Show or hide the model's reasoning (hidden as `✻ Thinking…` by default) |
+| `/help`, `/exit` | |
+
+End a line with `\` to continue a long message on the next line. When the conversation nears the
+model's prompt window, older turns are summarized automatically.
+
+**Which model?** Multi-step coding needs a capable model. **Qwen3.5-9B** (iGPU, with its MTP draft)
+finished a find-run-fix-verify task in tests, through both `rustai code` and `rai code`. Larger
+models such as Qwen3-14B (CPU, with a 0.6B draft) should do at least as well, but more slowly.
+1–2B models can call single tools but rarely finish multi-step tasks. CPU and iGPU models suit this
+best, because the NPU's 4096-token prompt window fills up quickly with code.
+
+---
+
 ## 6. Personas
 
 A persona is a named system prompt. Three come built in:
@@ -756,6 +1086,7 @@ rustai list                       # * marks the default; shows size, device (npu
 rustai default phi-3.5-mini-instruct-int4-cw-ov
 rustai device qwen3.5-0.8b-int4-ov igpu   # move a model to another device
 rustai rm qwen2.5-1.5b-instruct   # deletes the model's files
+rustai draft qwen3-14b-int4-ov    # find/pull a speculative-decoding draft (--repo <repo>, --off, --bench)
 ```
 
 `rustai pull` accepts `--device npu|cpu|igpu`, and `rustai ask` accepts `-i <image>` (repeatable)
@@ -803,9 +1134,22 @@ max_result_chars = 6000     # longer tool output is cut before the model sees it
 network = true              # web search, fetch, Wikipedia, stocks, HTTP
 allow_private_network = false
 # read_dirs = ["C:/Users/me/Documents", "D:/Projects"]   # default: Documents, Downloads, Desktop
+read_cwd = true             # also read the folder rustAI is started in, and its subfolders
 # write_dir = "C:/Users/me/Documents/rustAI"              # where created/edited files go
 remote_file_access = false  # let requests from other machines read/write this machine's files
 openai_api = true           # use built-in tools for /v1 requests that don't send their own `tools`
+
+[gpu]                       # see "3.9 NVIDIA and AMD GPUs"
+backend = "auto"            # auto | openvino | cuda | rocm | vulkan
+ctx_size = 16384            # context window for GGUF models on a discrete GPU
+# llama_server = "C:/llama/llama-server.exe"   # use your own llama.cpp instead of the downloaded one
+
+[speculative]               # see "3.8 Speculative decoding"
+enabled = true              # use (and auto-fetch) draft models for big models
+min_params_b = 9.0          # size threshold, in billions of parameters
+num_assistant_tokens = 5    # tokens the draft proposes per step
+draft_devices = ["dgpu", "igpu", "npu", "cpu"]  # draft device order (the NPU moves ahead of the iGPU
+                                                # when faster); remove entries to skip them
 ```
 
 **Notes:**
@@ -827,6 +1171,9 @@ openai_api = true           # use built-in tools for /v1 requests that don't sen
 | `RUST_LOG` | Logging level, e.g. `RUST_LOG=info` or `RUST_LOG=rustai=debug` |
 | `RUSTAI_API_KEY` | Server API key; overrides `[server] api_key` |
 | `RAI_SERVER` / `RAI_API_KEY` / `RAI_CONFIG` | `rai` client: server profile or URL, API key, config file path |
+| `RUSTAI_SPEC_DLL` | Path to `rustai_spec.dll` (default: next to `rustai.exe`) |
+| `OPENVINO_GENAI_DIR` | Build time: OpenVINO GenAI SDK used to compile `rustai_spec.dll` (default: the runtime from `rustai setup`) |
+| `RUSTAI_NO_SPEC_SHIM` | Build time: set to skip building `rustai_spec.dll` |
 
 ---
 
@@ -895,6 +1242,12 @@ used `cargo install`, also run `cargo uninstall rustai`. Nothing else is changed
 | `rai`: "missing or invalid API key" | Run `rustai api-key` on the server, then `rai server add <name> <host> --key <key>`. |
 | `rai pull`: "another model pull is already running" | Only one pull runs at a time on a server. Wait for it to finish. |
 | Port 11500 already in use | `rustai serve --port <other>`, or change `[server] port`. |
+| No "Speculative decoding" lines at all when a big model loads | `rustai_spec.dll` is missing next to `rustai.exe` (`RUST_LOG=info` logs "speculative decoding unavailable"). The library wasn't built. Run `rustai setup`, rebuild, and check the build's `warning:` lines (it needs the MSVC C++ compiler). |
+| A big model never shows "Speculative decoding on" | Check `rustai list` for a draft, and run `rustai draft <id>` to look for one. Below `min_params_b`, or with `--off`, no draft is used. |
+| `rustai code` / `rai code` stops without calling tools, or runs out of tokens | Use a bigger model (Qwen3.5-9B or Qwen3-14B work well; 1–2B models rarely finish multi-step tasks). Run with `RUST_LOG=rustai::tools::agent=debug` to see the model's raw output. |
+| "is a GGUF model, which runs on llama.cpp, but no NVIDIA/AMD GPU backend works here" | GGUF models need llama.cpp. Check `rustai doctor`, update the graphics driver, or set `[gpu] backend = "vulkan"`. |
+| A GGUF model fails to load | See `<data>\logs\llama-<model>.log` for llama.cpp's own error (out of memory, unsupported architecture…). |
+| NVIDIA: CUDA build sees no GPU | Update the NVIDIA driver. rustAI falls back to Vulkan meanwhile, and `rustai doctor` shows which backend is in use. |
 | Need more detail | Run with `$env:RUST_LOG = "debug"`. |
 
 To check which device is working, open **Task Manager → Performance** while a reply is being
@@ -907,17 +1260,26 @@ should be active. The NVIDIA GPU should stay idle.
 
 ```
 crates/
-  rai/                  Standalone HTTP client (profiles, chat, ask, remote model management)
+  rai/                  Standalone HTTP client (profiles, chat, ask, code, remote model management)
+  agent/                Coding agent shared by `rustai code` and `rai code`: tool loop, workspace
+                        tools, permissions, todos, context compaction, terminal UI
   openvino-genai-sys/   Bindings to openvino_genai_c.dll and openvino_c.dll, loaded at runtime
                         with libloading (no OpenVINO SDK or libclang needed to build)
+    shim/               rustai_spec.dll: a small C++ wrapper with a C interface over the GenAI C++
+                        API, for speculative decoding (the C API can't take a draft model)
   rustai/
     src/main.rs         CLI (clap) and terminal chat (rustyline)
     src/app.rs          Shared state: config, registry, store, engine
-    src/device.rs       npu/cpu/igpu, and mapping them to OpenVINO devices (discrete GPUs excluded)
+    src/device.rs       npu/cpu/igpu/dgpu, and mapping them to OpenVINO devices
+    src/gpu.rs          NVIDIA/AMD/Intel GPU detection and the automatic backend choice
+    src/llama/          llama.cpp backend: pinned, checksummed downloads, device listing, and one
+                        llama-server process per loaded GGUF model (OpenAI streaming over localhost)
     src/images.rs       Image decoding and downscaling for vision models
     src/engine/         LLM/VLM pipeline wrapper, plus one worker thread that owns it; requests queue up
     src/models/         HF download, architecture classification and memory-fit checks, optimum-cli
-                        conversion, models.json
+                        conversion, models.json; draft.rs finds speculative-decoding drafts;
+                        gguf.rs finds GGUF repos/quantizations and reads GGUF metadata
+    src/code.rs         `rustai code`: runs the agent on the local engine
     src/chat/           SQLite store (conversations, personas); prompt-window fitting
     src/server/         axum: OpenAI API, web-UI API (SSE), status and model admin, API-key auth,
                         embedded static files

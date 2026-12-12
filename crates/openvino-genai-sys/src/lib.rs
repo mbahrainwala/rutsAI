@@ -140,6 +140,7 @@ api! {
     genai::ov_genai_generation_config_set_repetition_penalty: unsafe extern "C" fn(*mut ov_genai_generation_config, f32) -> ov_status_e;
     genai::ov_genai_generation_config_set_rng_seed: unsafe extern "C" fn(*mut ov_genai_generation_config, usize) -> ov_status_e;
     genai::ov_genai_generation_config_set_stop_strings: unsafe extern "C" fn(*mut ov_genai_generation_config, *const *const c_char, usize) -> ov_status_e;
+    genai::ov_genai_generation_config_set_stop_token_ids: unsafe extern "C" fn(*mut ov_genai_generation_config, *const i64, usize) -> ov_status_e;
     genai::ov_genai_llm_pipeline_get_generation_config: unsafe extern "C" fn(*const ov_genai_llm_pipeline, *mut *mut ov_genai_generation_config) -> ov_status_e;
 
     // ---- pipeline
@@ -241,5 +242,137 @@ pub unsafe fn cstr(p: *const c_char) -> String {
         unsafe { std::ffi::CStr::from_ptr(p) }
             .to_string_lossy()
             .into_owned()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Speculative decoding shim (rustai_spec.dll, built by build.rs when MSVC and the SDK exist).
+
+/// ABI version the shim must report (see `RAI_SPEC_ABI` in shim/rustai_spec.cpp).
+pub const SPEC_ABI: i32 = 2;
+
+/// `rai_spec_create` flag: use the VLM pipeline (vision-language / decomposed models, MTP heads).
+pub const RAI_SPEC_VLM: i32 = 1;
+/// `rai_spec_create` flag: disable prefix caching (needed to sample with MTP on hybrid models).
+pub const RAI_SPEC_NO_PREFIX_CACHE: i32 = 2;
+
+#[repr(C)]
+pub struct rai_image {
+    pub rgb: *const u8,
+    pub width: usize,
+    pub height: usize,
+}
+
+/// Streaming callback: return 0 to continue, non-zero to stop.
+pub type rai_stream_cb = unsafe extern "C" fn(text: *const c_char, args: *mut c_void) -> i32;
+
+#[repr(C)]
+pub struct rai_spec_config {
+    pub max_new_tokens: usize,
+    pub do_sample: i32,
+    pub temperature: f32,
+    pub top_p: f32,
+    pub top_k: usize,
+    pub repetition_penalty: f32,
+    pub has_seed: i32,
+    pub seed: usize,
+    pub num_assistant_tokens: usize,
+    pub stop: *const *const c_char,
+    pub n_stop: usize,
+}
+
+#[repr(C)]
+#[derive(Default, Debug, Clone, Copy)]
+pub struct rai_spec_stats {
+    pub input_tokens: usize,
+    pub output_tokens: usize,
+    pub ttft_ms: f32,
+    pub tokens_per_sec: f32,
+    pub accepted_tokens: usize,
+    pub draft_tokens: usize,
+    pub stopped: i32,
+}
+
+/// Functions of the speculative decoding shim.
+pub struct SpecApi {
+    pub path: PathBuf,
+    _lib: Library,
+    pub rai_spec_create: unsafe extern "C" fn(
+        main_dir: *const c_char,
+        main_device: *const c_char,
+        draft_dir: *const c_char,
+        draft_device: *const c_char,
+        main_props: *const *const c_char,
+        n_main: usize,
+        draft_props: *const *const c_char,
+        n_draft: usize,
+        flags: i32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> *mut c_void,
+    pub rai_spec_free: unsafe extern "C" fn(*mut c_void),
+    pub rai_spec_generate: unsafe extern "C" fn(
+        pipe: *mut c_void,
+        messages_json: *const c_char,
+        tools_json: *const c_char,
+        images: *const rai_image,
+        n_images: usize,
+        config: *const rai_spec_config,
+        cb: Option<rai_stream_cb>,
+        cb_args: *mut c_void,
+        out: *mut rai_spec_stats,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32,
+}
+
+impl std::fmt::Debug for SpecApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpecApi").field("path", &self.path).finish()
+    }
+}
+
+impl SpecApi {
+    /// Where the shim is expected: `$RUSTAI_SPEC_DLL`, else next to the running executable.
+    pub fn default_path() -> Option<PathBuf> {
+        if let Some(p) = std::env::var_os("RUSTAI_SPEC_DLL") {
+            return Some(PathBuf::from(p));
+        }
+        Some(std::env::current_exe().ok()?.parent()?.join("rustai_spec.dll"))
+    }
+
+    /// Load the shim. Must be called after [`Api::load`] (which puts the OpenVINO DLLs on `PATH`
+    /// and loads them), so the shim's imports of openvino_genai.dll resolve to the same runtime.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        if !path.exists() {
+            return Err(format!("{} not found", path.display()));
+        }
+        let lib = unsafe { Library::new(path) }
+            .map_err(|e| format!("loading {}: {e}", path.display()))?;
+        unsafe {
+            let abi: libloading::Symbol<unsafe extern "C" fn() -> i32> = lib
+                .get(b"rai_spec_abi\0")
+                .map_err(|e| format!("rai_spec_abi: {e}"))?;
+            let v = abi();
+            if v != SPEC_ABI {
+                return Err(format!(
+                    "{} has ABI {v}, this rustai needs {SPEC_ABI} (rebuild rustAI)",
+                    path.display()
+                ));
+            }
+            macro_rules! sym {
+                ($name:literal) => {
+                    *lib.get(concat!($name, "\0").as_bytes())
+                        .map_err(|e| format!("{}: {e}", $name))?
+                };
+            }
+            Ok(Self {
+                path: path.to_path_buf(),
+                rai_spec_create: sym!("rai_spec_create"),
+                rai_spec_free: sym!("rai_spec_free"),
+                rai_spec_generate: sym!("rai_spec_generate"),
+                _lib: lib,
+            })
+        }
     }
 }

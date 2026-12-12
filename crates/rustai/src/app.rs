@@ -10,7 +10,9 @@ use crate::chat::store::{Conversation, Store};
 use crate::config::Config;
 use crate::device::{Device, DeviceMap};
 use crate::engine::worker::{Request, Target};
-use crate::engine::{ChatMessage, Engine, EngineOptions, GenParams, GenStats, Image};
+use crate::engine::{
+    ChatMessage, DraftDevice, DraftTarget, Engine, EngineOptions, GenParams, GenStats, Image,
+};
 use crate::models::{self, ModelEntry, Registry};
 use crate::paths::Paths;
 use crate::tools::agent::{self, ToolMode, Turn};
@@ -32,6 +34,10 @@ pub struct App {
     pub devices: DeviceMap,
     /// Built-in tools (policy, HTTP client).
     pub tools: Arc<Toolkit>,
+    /// The OpenVINO API and pipeline options, for one-off work outside the engine thread
+    /// (benchmarking draft models).
+    api: Arc<openvino_genai_sys::Api>,
+    opts: EngineOptions,
 }
 
 /// Prompt-window headroom kept free below MAX_PROMPT_LEN for estimation error.
@@ -53,11 +59,14 @@ impl App {
             npu_generate_hint: config.npu.generate_hint.clone(),
             cache_dir: paths.npu_cache(),
             cpu_threads: config.cpu_igpu.cpu_threads(),
+            spec: load_spec_shim(),
+            num_assistant_tokens: config.speculative.num_assistant_tokens,
         };
         std::fs::create_dir_all(&opts.cache_dir)?;
         let npu_info = crate::runtime::npu_description(&api);
         let store = Store::open(&paths.db())?;
-        let engine = Engine::start(Arc::new(api), opts);
+        let api = Arc::new(api);
+        let engine = Engine::start(api.clone(), opts.clone());
         let tools = Arc::new(Toolkit::new(
             Policy::from_config(&config.tools, &paths.home),
             paths.home.clone(),
@@ -72,7 +81,334 @@ impl App {
             pull_lock: Arc::new(tokio::sync::Mutex::new(())),
             npu_info,
             devices,
+            api,
+            opts,
         })
+    }
+
+    /// The draft model to pair with `model` for speculative decoding, with the configured
+    /// devices resolved in order (unusable ones carry the reason, so the engine can report it).
+    pub fn draft_target(&self, model: &ModelEntry) -> Option<DraftTarget> {
+        let sc = &self.config.speculative;
+        if !sc.enabled {
+            return None;
+        }
+        let reg = Registry::load(&self.paths).ok()?;
+        let draft = reg.get(model.draft.as_deref()?)?.clone();
+        // A model drafting for itself uses its multi-token-prediction head.
+        let mtp = draft.id == model.id && models::draft::has_mtp(&model.path);
+        if model.kind != crate::device::ModelKind::Llm && !mtp {
+            return None;
+        }
+        let mut devices: Vec<DraftDevice> = sc
+            .draft_device_order()
+            .into_iter()
+            .map(|label| DraftDevice {
+                resolved: if mtp {
+                    self.resolve_mtp_device(&label, model)
+                } else {
+                    self.resolve_draft_device(&label, &draft)
+                },
+                label,
+            })
+            .collect();
+        // The NPU goes ahead of the iGPU when it runs this draft faster (only matters when
+        // both can run it).
+        let mut order_note = None;
+        let usable = |l: &str| devices.iter().position(|d| d.label == l && d.resolved.is_ok());
+        if let (Some(i), Some(n)) = (usable("igpu"), usable("npu"))
+            && let Some((npu_first, why)) = npu_faster_than_igpu(&draft, &self.devices)
+            && npu_first == (n > i)
+        {
+            devices.swap(i, n);
+            order_note = Some(if npu_first {
+                format!("NPU tried before iGPU: {why}")
+            } else {
+                format!("iGPU tried before NPU: {why}")
+            });
+        }
+        Some(DraftTarget {
+            model_id: draft.id,
+            model_dir: draft.path,
+            devices,
+            mtp,
+            order_note,
+        })
+    }
+
+    /// The llama.cpp backend on this machine (installing llama-server if needed), or `None` when
+    /// models run on OpenVINO. `p` reports downloads and fallbacks.
+    pub fn llama(&self, p: models::Progress) -> Option<crate::llama::Resolved> {
+        crate::llama::plan(&self.paths, &self.config.gpu, p)
+    }
+
+    /// How to start a GGUF model on llama-server: its GPU (or the CPU), context, and draft.
+    fn llama_job(&self, model: &ModelEntry) -> Result<crate::engine::worker::LlamaJob> {
+        use crate::llama::server::{LlamaDraft, LlamaTarget};
+        let log = |s: &str| tracing::info!("{s}");
+        let quiet = models::Progress {
+            log: &log,
+            interactive: false,
+        };
+        let Some(r) = self.llama(quiet) else {
+            bail!(
+                "'{}' is a GGUF model, which runs on llama.cpp, but no NVIDIA/AMD GPU backend works here \
+                 (set [gpu] backend = \"vulkan\" in config.toml to run GGUF models with Vulkan)",
+                model.id
+            );
+        };
+        let Some(file) = &model.gguf else {
+            bail!("'{}' has no GGUF weights recorded; pull it again", model.id);
+        };
+        let gpu = (model.device == Device::Dgpu).then(|| r.device.id.clone());
+        // GPU memory: the weights alone (the folder also holds the vision projector).
+        let mmproj_bytes = model
+            .mmproj
+            .as_ref()
+            .and_then(|m| std::fs::metadata(model.path.join(m)).ok())
+            .map_or(0, |m| m.len());
+        let weights_need = models::gguf_gpu_bytes(model.size_bytes.saturating_sub(mmproj_bytes));
+        let all_layers = gpu.is_some() && weights_need <= r.device.total_bytes;
+        let mut mmproj_on_gpu = all_layers
+            && weights_need + mmproj_bytes + mmproj_bytes / 10 + 1_000_000_000 <= r.device.total_bytes;
+        let mut notes = Vec::new();
+        let mut draft = None;
+        let mut draft_label = None;
+        let mut extra_backend = None;
+        let sc = &self.config.speculative;
+        let reg = Registry::load(&self.paths)?;
+        if let Some(d) = model.draft.as_deref().filter(|_| sc.enabled).and_then(|d| reg.get(d)) {
+            if models::draft::gguf_draft_slower(&model.path) {
+                notes.push(models::draft::gguf_draft_skip_note(&model.id));
+            } else if d.format != models::registry::ModelFormat::Gguf || d.gguf.is_none() {
+                notes.push(format!(
+                    "Draft {} is not a GGUF model, so it can't pair with {} (run `rustai draft {}`)",
+                    d.id, model.id, model.id
+                ));
+            } else {
+                let gb = |b: u64| b as f64 / 1e9;
+                // The draft's weights, its KV cache and compute buffers.
+                let draft_need = d.size_bytes + d.size_bytes / 10 + 700_000_000;
+                // VRAM the main model takes on the dGPU (with the projector, if it goes there).
+                let main_need = if gpu.is_some() { weights_need } else { 0 };
+                let projector = mmproj_bytes + mmproj_bytes / 10;
+                // Free memory when rustAI first saw the GPU (before it loaded anything), so
+                // what Windows and other apps hold counts against the draft.
+                let free = r.device.free_bytes;
+                // Tried in order: dGPU, iGPU, NPU, CPU (the configured order).
+                for label in sc.draft_device_order() {
+                    let place: std::result::Result<(Option<String>, String), String> = match label.as_str() {
+                        "dgpu" if main_need + draft_need > free => Err(format!(
+                            "not enough free memory on {} (~{:.1} GB needed{}, {:.1} GB free)",
+                            r.device.name,
+                            gb(main_need + draft_need),
+                            if main_need > 0 { " with the main model" } else { "" },
+                            gb(free)
+                        )),
+                        "dgpu" => {
+                            if mmproj_on_gpu && main_need + draft_need + projector > free {
+                                // The draft speeds up every reply; the projector only images.
+                                mmproj_on_gpu = false;
+                            }
+                            Ok((Some(r.device.id.clone()), r.device.name.clone()))
+                        }
+                        "igpu" | "gpu" => match crate::llama::igpu_for(&self.paths, &r, quiet) {
+                            Err(why) => Err(why),
+                            Ok((dev, _)) if draft_need > dev.free_bytes => Err(format!(
+                                "not enough free memory on {} (~{:.1} GB needed, {:.1} GB free)",
+                                dev.name,
+                                gb(draft_need),
+                                gb(dev.free_bytes)
+                            )),
+                            Ok((dev, extra)) => {
+                                extra_backend = extra;
+                                Ok((Some(dev.id.clone()), format!("{} (iGPU)", dev.name)))
+                            }
+                        },
+                        "npu" => Err("llama.cpp has no NPU backend".to_string()),
+                        "cpu" => Ok((None, "CPU".to_string())),
+                        other => Err(format!("unknown device '{other}' in speculative.draft_devices")),
+                    };
+                    match place {
+                        Ok((dev, name)) => {
+                            draft_label = Some(format!("draft {} on {name}", d.id));
+                            draft = Some(LlamaDraft {
+                                model: d.path.join(d.gguf.as_deref().unwrap_or_default()),
+                                gpu: dev,
+                                max_tokens: sc.num_assistant_tokens.max(1),
+                            });
+                            break;
+                        }
+                        Err(why) => {
+                            notes.push(format!("Draft on {}: skipped ({why})", label.to_uppercase()))
+                        }
+                    }
+                }
+            }
+        }
+        let window = self.max_prompt_tokens(model.device) + PROMPT_SAFETY_MARGIN;
+        Ok(crate::engine::worker::LlamaJob {
+            target: LlamaTarget {
+                exe: r.exe.clone(),
+                model: model.path.join(file),
+                mmproj: model.mmproj.as_ref().map(|m| model.path.join(m)),
+                gpu,
+                all_layers,
+                mmproj_on_gpu,
+                ctx: (window + self.config.generation.max_new_tokens as usize) as u32,
+                threads: self.config.cpu_igpu.cpu_threads(),
+                draft,
+                extra_backend,
+                log: self.paths.home.join("logs").join(format!("llama-{}.log", model.id)),
+            },
+            notes,
+            draft_label,
+        })
+    }
+
+    /// Measure `draft_id`'s generation speed on every device it could run on as a draft (dGPU,
+    /// iGPU, NPU, CPU) and save the results, which then decide whether the NPU or the iGPU is
+    /// tried first. `say` reports progress.
+    pub fn bench_draft(&self, draft_id: &str, say: &dyn Fn(&str)) -> Result<Vec<(String, f32)>> {
+        let mut reg = Registry::load(&self.paths)?;
+        let draft = reg.resolve(Some(draft_id), None)?.clone();
+        let mut results = Vec::new();
+        for label in ["dgpu", "igpu", "npu", "cpu"] {
+            let (dev, ov) = match self.resolve_draft_device(label, &draft) {
+                Ok(v) => v,
+                Err(why) => {
+                    say(&format!("  {:<5} skipped ({why})", label.to_uppercase()));
+                    continue;
+                }
+            };
+            say(&format!(
+                "  {:<5} measuring {} on {ov}… (the first run on a device compiles the model)",
+                label.to_uppercase(),
+                draft.id
+            ));
+            match crate::engine::bench_tokens_per_sec(&self.api, &draft.path, dev, &ov, &self.opts, 64)
+            {
+                Ok(tps) => {
+                    say(&format!("  {:<5} {tps:.1} tok/s", label.to_uppercase()));
+                    results.push((label.to_string(), tps));
+                }
+                Err(e) => {
+                    // Recorded as 0 tok/s, so a device that can't run it is ordered last.
+                    say(&format!("  {:<5} failed: {e:#}", label.to_uppercase()));
+                    results.push((label.to_string(), 0.0));
+                }
+            }
+        }
+        if let Some(m) = reg.models.iter_mut().find(|m| m.id == draft.id) {
+            m.draft_bench = results.iter().cloned().collect();
+        }
+        reg.save(&self.paths)?;
+        Ok(results)
+    }
+
+    /// Devices for a built-in MTP head. OpenVINO runs it on the CPU or GPU only, and it must
+    /// share the main model's device options, so it can only run where the main model runs.
+    fn resolve_mtp_device(
+        &self,
+        label: &str,
+        model: &ModelEntry,
+    ) -> std::result::Result<(Device, String), String> {
+        let wanted = match label.to_lowercase().as_str() {
+            "dgpu" => {
+                return Err(match self.resolve_dgpu() {
+                    Ok(_) => "the MTP head runs on the main model's device, and main models never use a discrete GPU".into(),
+                    Err(why) => why,
+                });
+            }
+            "npu" => return Err("OpenVINO runs MTP heads on the CPU or GPU only".into()),
+            "igpu" | "gpu" => Device::Igpu,
+            "cpu" => Device::Cpu,
+            other => {
+                return Err(format!(
+                    "unknown device '{other}' in speculative.draft_devices"
+                ));
+            }
+        };
+        if wanted != model.device {
+            return Err(format!(
+                "the MTP head runs on the main model's device ({})",
+                model.device.as_str().to_uppercase()
+            ));
+        }
+        let ov = self.devices.resolve(wanted).map_err(|e| e.to_string())?;
+        Ok((wanted, ov))
+    }
+
+    fn resolve_draft_device(
+        &self,
+        label: &str,
+        draft: &ModelEntry,
+    ) -> std::result::Result<(Device, String), String> {
+        match label.to_lowercase().as_str() {
+            "dgpu" => self.resolve_dgpu(),
+            "npu" => {
+                if !self.devices.npu {
+                    Err("no NPU visible to OpenVINO".into())
+                } else if !models::is_npu_layout(&draft.path) {
+                    Err(format!(
+                        "{} is not INT4 channel-wise, which the NPU needs for drafts",
+                        draft.id
+                    ))
+                } else {
+                    Ok((Device::Npu, "NPU".into()))
+                }
+            }
+            "igpu" | "gpu" => self
+                .devices
+                .igpu
+                .clone()
+                .map(|g| (Device::Igpu, g))
+                .ok_or_else(|| "no integrated Intel GPU visible to OpenVINO".into()),
+            "cpu" => Ok((Device::Cpu, "CPU".into())),
+            other => Err(format!("unknown device '{other}' in speculative.draft_devices")),
+        }
+    }
+
+    /// A discrete GPU for a draft: an Intel one OpenVINO can drive, or why there is none.
+    fn resolve_dgpu(&self) -> std::result::Result<(Device, String), String> {
+        if let Some(g) = &self.devices.dgpu {
+            // GPU properties are the same for integrated and discrete Intel GPUs.
+            return Ok((Device::Igpu, g.clone()));
+        }
+        match crate::runtime::other_gpus() {
+            [] => Err("no discrete GPU found".into()),
+            gpus => Err(format!(
+                "{} found, but OpenVINO can only drive Intel GPUs (no NVIDIA/AMD backend)",
+                gpus.join(", ")
+            )),
+        }
+    }
+
+    /// Find and pull drafts for large models that were installed without one (in the
+    /// background, so startup isn't delayed).
+    pub fn fetch_missing_drafts(&self) {
+        let missing = models::draft::missing_drafts(&self.paths, &self.config.speculative);
+        if missing.is_empty() {
+            return;
+        }
+        let paths = self.paths.clone();
+        let sc = self.config.speculative.clone();
+        let gpu_cfg = self.config.gpu.clone();
+        let lock = self.pull_lock.clone();
+        std::thread::spawn(move || {
+            let _guard = lock.blocking_lock();
+            let log = |s: &str| tracing::info!("{s}");
+            let p = models::Progress {
+                log: &log,
+                interactive: false,
+            };
+            let gpu = crate::llama::plan(&paths, &gpu_cfg, p);
+            for id in missing {
+                if let Err(e) = models::draft::ensure_draft(&paths, &id, &sc, gpu.as_ref(), p) {
+                    tracing::warn!(model = %id, "draft setup failed: {e:#}");
+                }
+            }
+        });
     }
 
     pub fn default_model_id(&self) -> Option<String> {
@@ -125,6 +461,7 @@ impl App {
         let window = match device {
             Device::Npu => self.config.npu.max_prompt_len,
             Device::Cpu | Device::Igpu => self.config.cpu_igpu.max_prompt_len,
+            Device::Dgpu => self.config.gpu.ctx_size,
         };
         (window as usize).saturating_sub(PROMPT_SAFETY_MARGIN)
     }
@@ -173,12 +510,23 @@ impl App {
             budget.saturating_sub(reserve).max(budget / 3),
             models::supports_system_role(&model.path),
         )?;
+        let gguf = model.format == models::registry::ModelFormat::Gguf;
+        let llama = if gguf {
+            Some(self.llama_job(model)?)
+        } else {
+            None
+        };
         let target = Target {
             model_id: model.id.clone(),
             model_dir: model.path.clone(),
             kind: model.kind,
             device: model.device,
-            ov_device: self.devices.resolve(model.device)?,
+            ov_device: match &llama {
+                Some(j) => j.target.gpu.clone().unwrap_or_else(|| "CPU".into()),
+                None => self.devices.resolve(model.device)?,
+            },
+            draft: if gguf { None } else { self.draft_target(model) },
+            llama,
         };
         let turn = Turn {
             target,
@@ -291,5 +639,77 @@ pub struct CancelOnDrop(pub Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Load the speculative decoding shim next to the executable, if it was built.
+fn load_spec_shim() -> Option<Arc<openvino_genai_sys::SpecApi>> {
+    let path = openvino_genai_sys::SpecApi::default_path()?;
+    match openvino_genai_sys::SpecApi::load(&path) {
+        Ok(s) => Some(Arc::new(s)),
+        Err(e) => {
+            tracing::info!("speculative decoding unavailable: {e}");
+            None
+        }
+    }
+}
+
+/// Whether the NPU should run `draft` ahead of the iGPU, and why: measured speeds when
+/// `rustai draft --bench` has recorded both, otherwise the devices' peak FP16 compute.
+/// `None` when there's nothing to compare.
+fn npu_faster_than_igpu(draft: &ModelEntry, devices: &DeviceMap) -> Option<(bool, String)> {
+    let b = &draft.draft_bench;
+    if let (Some(n), Some(i)) = (b.get("npu"), b.get("igpu")) {
+        return Some((
+            n > i,
+            format!("measured {n:.1} vs {i:.1} tok/s for {}", draft.id),
+        ));
+    }
+    let (n, i) = (devices.gops.get("npu")?, devices.gops.get("igpu")?);
+    Some((
+        n > i,
+        format!(
+            "peak FP16 compute {:.1} vs {:.1} TFLOPS (not measured yet; run `rustai draft <model> --bench`)",
+            n / 1000.0,
+            i / 1000.0
+        ),
+    ))
+}
+
+#[cfg(test)]
+mod draft_order_tests {
+    use super::*;
+    use crate::config::SpeculativeConfig;
+
+    #[test]
+    fn device_order_defaults_aliases_and_upgrade() {
+        let mut sc = SpeculativeConfig::default();
+        assert_eq!(sc.draft_device_order(), ["dgpu", "igpu", "npu", "cpu"]);
+        // The earlier default order is upgraded; aliases map to dgpu.
+        sc.draft_devices = ["rtx", "npu", "igpu", "cpu"].map(String::from).to_vec();
+        assert_eq!(sc.draft_device_order(), ["dgpu", "igpu", "npu", "cpu"]);
+        sc.draft_devices = ["NVIDIA", "cpu", "amd", "gpu"].map(String::from).to_vec();
+        assert_eq!(sc.draft_device_order(), ["dgpu", "cpu", "igpu"]);
+    }
+
+    #[test]
+    fn npu_vs_igpu_measured_beats_peak_compute() {
+        let mut devices = DeviceMap::default();
+        devices.gops.insert("npu".into(), 5734.4);
+        devices.gops.insert("igpu".into(), 4096.0);
+        let mut draft = ModelEntry {
+            id: "d".into(),
+            ..Default::default()
+        };
+        // Not measured: peak compute decides.
+        let (npu_first, why) = npu_faster_than_igpu(&draft, &devices).unwrap();
+        assert!(npu_first && why.contains("peak"));
+        // Measured: the measurement wins.
+        draft.draft_bench.insert("npu".into(), 20.0);
+        draft.draft_bench.insert("igpu".into(), 30.0);
+        let (npu_first, why) = npu_faster_than_igpu(&draft, &devices).unwrap();
+        assert!(!npu_first && why.contains("measured"));
+        // Nothing to compare.
+        assert!(npu_faster_than_igpu(&ModelEntry::default(), &DeviceMap::default()).is_none());
     }
 }

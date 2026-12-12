@@ -8,7 +8,24 @@ use serde::{Deserialize, Serialize};
 use crate::device::{Device, ModelKind};
 use crate::paths::Paths;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// How a model is stored, which decides the engine that runs it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelFormat {
+    /// OpenVINO IR (NPU, iGPU, CPU).
+    #[default]
+    Openvino,
+    /// GGUF, run by llama.cpp (NVIDIA/AMD GPUs, or the CPU).
+    Gguf,
+}
+
+impl ModelFormat {
+    fn is_openvino(&self) -> bool {
+        *self == ModelFormat::Openvino
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ModelEntry {
     pub id: String,
     pub repo: String,
@@ -25,6 +42,24 @@ pub struct ModelEntry {
     pub moe: bool,
     pub size_bytes: u64,
     pub added: String,
+    /// Installed model used as the speculative-decoding draft for this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// A draft was looked for (found or not), so startup doesn't search again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub draft_searched: bool,
+    /// Measured generation speed (tokens/s) of this model as a draft, per device label
+    /// ("dgpu", "igpu", "npu", "cpu"), from `rustai draft --bench`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub draft_bench: std::collections::BTreeMap<String, f32>,
+    #[serde(default, skip_serializing_if = "ModelFormat::is_openvino")]
+    pub format: ModelFormat,
+    /// GGUF models: the weights file (the first shard if split), relative to `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gguf: Option<String>,
+    /// GGUF vision models: the projector file, relative to `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mmproj: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

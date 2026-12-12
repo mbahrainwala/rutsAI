@@ -111,11 +111,17 @@ async fn pull(
         let log = move |s: &str| {
             let _ = log_tx.send(json!({"type": "log", "text": s}));
         };
+        let progress = models::Progress {
+            log: &log,
+            interactive: false,
+        };
         let opts = PullOptions {
             force: b.force,
             trust_remote_code: b.trust_remote_code,
             keep_source: b.keep_source,
             device,
+            speculative: Some(app.config.speculative.clone()),
+            gpu: app.llama(progress),
         };
         let result = models::pull(
             &app.paths,

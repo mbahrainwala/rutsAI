@@ -1,6 +1,7 @@
 //! rai — command-line client for a rustAI server running anywhere.
 
 mod client;
+mod code;
 mod config;
 mod spinner;
 
@@ -78,6 +79,24 @@ enum Cmd {
         /// Resume a saved conversation (id or prefix)
         #[arg(short, long)]
         resume: Option<String>,
+    },
+    /// Coding agent in this folder (Claude Code-style), using the server's model: reads, edits,
+    /// runs commands and tracks todos here, on this machine
+    Code {
+        /// Run this task and exit (otherwise interactive)
+        #[arg(short = 'p', long)]
+        prompt: Option<String>,
+        #[arg(short, long)]
+        model: Option<String>,
+        /// Workspace folder (default: the current folder)
+        #[arg(short = 'C', long)]
+        dir: Option<std::path::PathBuf>,
+        /// Approve edits and shell commands without asking
+        #[arg(short, long)]
+        yes: bool,
+        /// Most model turns per task
+        #[arg(long, default_value_t = 40)]
+        max_steps: usize,
     },
     /// One-shot question (not saved). Reads stdin if no prompt is given or stdin is piped.
     Ask {
@@ -176,7 +195,9 @@ fn run() -> Result<()> {
     let key = cli.api_key.clone().or(server.api_key.clone());
     let c = Client::new(&server.url, key)?;
     let _ = ctrlc::set_handler(|| {
-        if STREAMING.load(Ordering::Relaxed) {
+        if agent::take_ctrl_c() {
+            // The coding agent stops its task and returns to its prompt.
+        } else if STREAMING.load(Ordering::Relaxed) {
             CANCEL.store(true, Ordering::Relaxed);
         } else {
             std::process::exit(130);
@@ -265,6 +286,23 @@ fn run() -> Result<()> {
             model.or(server.model.clone()),
             persona.or(server.persona.clone()),
             resume,
+        ),
+        Cmd::Code {
+            prompt,
+            model,
+            dir,
+            yes,
+            max_steps,
+        } => code::run(
+            &c,
+            &label,
+            code::CodeOpts {
+                model: model.or(server.model.clone()),
+                dir,
+                task: prompt,
+                yes,
+                max_steps,
+            },
         ),
         Cmd::Ask {
             prompt,

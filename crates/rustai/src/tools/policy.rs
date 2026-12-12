@@ -54,7 +54,7 @@ impl Policy {
             .as_ref()
             .map(|d| d.home_dir().to_path_buf())
             .unwrap_or_default();
-        let read_dirs = match &c.read_dirs {
+        let mut read_dirs: Vec<PathBuf> = match &c.read_dirs {
             Some(list) => list.iter().map(|d| expand(d, &home)).collect(),
             None => dirs
                 .as_ref()
@@ -67,6 +67,14 @@ impl Policy {
                 })
                 .unwrap_or_default(),
         };
+        if c.read_cwd
+            && let Some(cwd) = std::env::current_dir()
+                .ok()
+                .and_then(|d| project_dir(&d, &home))
+            && !read_dirs.iter().any(|d| d == &cwd)
+        {
+            read_dirs.push(cwd);
+        }
         let write_dir = match &c.write_dir {
             Some(d) => expand(d, &home),
             None => dirs
@@ -199,6 +207,26 @@ impl Policy {
             self.write_dir.display()
         )
     }
+}
+
+/// The folder rustAI runs in, as a readable project folder, unless it is too broad to expose:
+/// a drive root, the home folder itself, or anything inside the Windows folder.
+fn project_dir(cwd: &Path, home: &Path) -> Option<PathBuf> {
+    let cwd = dunce_canonical(cwd).ok()?;
+    cwd.parent()?;
+    if let Ok(h) = dunce_canonical(home)
+        && cwd == h
+    {
+        return None;
+    }
+    let windir = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("windir"))
+        .map(PathBuf::from)
+        .and_then(|w| dunce_canonical(&w).ok());
+    if windir.is_some_and(|w| cwd.starts_with(&w)) {
+        return None;
+    }
+    Some(cwd)
 }
 
 fn expand(p: &str, home: &Path) -> PathBuf {
@@ -355,6 +383,36 @@ mod tests {
             p.writable(&dir.join("other/x.txt").to_string_lossy())
                 .is_err()
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn project_folder() {
+        let dir = std::env::temp_dir().join(format!("rustai-proj-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src/deep")).unwrap();
+        std::fs::write(dir.join("src/deep/main.rs"), "fn main() {}").unwrap();
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        // A normal project folder is readable, subfolders included.
+        let proj = project_dir(&dir, &home).unwrap();
+        let p = Policy {
+            read_dirs: vec![proj],
+            ..policy(&dir)
+        };
+        let local = Scope::local();
+        assert!(
+            p.readable(&local, &dir.join("src/deep/main.rs").to_string_lossy())
+                .is_ok()
+        );
+
+        // Too broad: a drive root, the home folder itself, the Windows folder.
+        let root = dir.ancestors().last().unwrap();
+        assert!(project_dir(root, &home).is_none());
+        assert!(project_dir(&home, &home).is_none());
+        if let Some(w) = std::env::var_os("SystemRoot") {
+            assert!(project_dir(&PathBuf::from(w).join("System32"), &home).is_none());
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }

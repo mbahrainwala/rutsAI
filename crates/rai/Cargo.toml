@@ -10,6 +10,7 @@ name = "rai"
 path = "src/main.rs"
 
 [dependencies]
+rustai-agent = { path = "../agent" }
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }
