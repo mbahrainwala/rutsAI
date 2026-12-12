@@ -4,6 +4,7 @@ mod app;
 mod chat;
 mod config;
 mod device;
+mod drivers;
 mod engine;
 mod gpu;
 mod images;
@@ -54,12 +55,18 @@ enum Cmd {
         /// Skip the Python venv (only pre-converted OpenVINO repos can then be pulled)
         #[arg(long)]
         skip_venv: bool,
+        /// Don't check for missing GPU/NPU drivers (by default, setup offers to install Intel
+        /// Driver & Support Assistant or the NVIDIA App with winget when one is missing)
+        #[arg(long)]
+        no_drivers: bool,
     },
     /// Show runtime, NPU and converter status
     Doctor,
-    /// Download a Hugging Face model and convert it for the NPU (INT4)
+    /// Download a model: by name (Qwen3, Qwen3.8-27B) or Hugging Face repo id
     Pull {
-        /// Repo id, e.g. Qwen/Qwen2.5-7B-Instruct or OpenVINO/Qwen2.5-7B-Instruct-int4-cw-ov
+        /// A model name such as Qwen3 or Qwen3.8-27B (rustAI picks the size and format for this
+        /// machine and lets you choose), or a repo id such as Qwen/Qwen3-8B or
+        /// OpenVINO/Qwen2.5-7B-Instruct-int4-cw-ov
         repo: String,
         /// Try even if the architecture is not on the tested list
         #[arg(long)]
@@ -193,7 +200,14 @@ fn main() -> Result<()> {
     let mut config = Config::load(&paths)?;
 
     match cli.cmd {
-        Cmd::Setup { archive, skip_venv } => {
+        Cmd::Setup {
+            archive,
+            skip_venv,
+            no_drivers,
+        } => {
+            use std::io::IsTerminal;
+            // Drivers first: the rest of setup (and doctor at its end) then sees the devices.
+            drivers::setup(std::io::stdin().is_terminal(), no_drivers);
             runtime::setup(&paths, archive, skip_venv)?;
             setup_gpu_backend(&paths, &config);
             Ok(())
@@ -201,6 +215,7 @@ fn main() -> Result<()> {
         Cmd::Doctor => {
             runtime::doctor(&paths)?;
             doctor_gpu(&paths, &config);
+            drivers::report();
             Ok(())
         }
         Cmd::Pull {
@@ -217,6 +232,13 @@ fn main() -> Result<()> {
                 interactive: true,
             };
             let gpu = llama::plan(&paths, &config.gpu, progress);
+            // A bare model name (`Qwen3`, `Qwen3.8-27B`): show the sizes and let the user pick.
+            let (repo, device) = if models::names::is_bare_name(&repo) {
+                let pick = pick_model_size(&repo, gpu.as_ref(), device)?;
+                (pick.pull, Some(pick.device))
+            } else {
+                (repo, device)
+            };
             let entry = models::pull(
                 &paths,
                 &repo,
@@ -933,6 +955,48 @@ fn setup_gpu_backend(paths: &Paths, config: &Config) {
             r.device.total_bytes as f64 / 1e9
         ),
         None => println!("! GPU backend:   llama.cpp could not use the GPU; models run on OpenVINO (CPU/iGPU)"),
+    }
+}
+
+/// The sizes of the model family `name` that run on this machine; the user picks one (Enter takes
+/// the recommended one, as does a non-interactive run).
+fn pick_model_size(
+    name: &str,
+    gpu: Option<&llama::Resolved>,
+    device: Option<device::Device>,
+) -> Result<models::names::Choice> {
+    use std::io::{BufRead, IsTerminal};
+    println!("Looking up the sizes of {name}…");
+    let (choices, best) = models::names::choices(name, gpu, device)?;
+    if choices.len() == 1 || !std::io::stdin().is_terminal() {
+        let pick = choices[best].clone();
+        println!("✓ {}", pick.describe());
+        return Ok(pick);
+    }
+    println!("Sizes that run on this machine:");
+    for (i, c) in choices.iter().enumerate() {
+        println!(
+            "  {}{}. {}",
+            if i == best { "*" } else { " " },
+            i + 1,
+            c.describe()
+        );
+    }
+    loop {
+        print!("Pick one [Enter = {}]: ", best + 1);
+        std::io::stdout().flush()?;
+        let mut line = String::new();
+        if std::io::stdin().lock().read_line(&mut line)? == 0 {
+            return Ok(choices[best].clone());
+        }
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(choices[best].clone());
+        }
+        match line.parse::<usize>() {
+            Ok(n) if (1..=choices.len()).contains(&n) => return Ok(choices[n - 1].clone()),
+            _ => println!("  Enter a number from 1 to {}.", choices.len()),
+        }
     }
 }
 
