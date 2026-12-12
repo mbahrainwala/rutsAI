@@ -37,7 +37,7 @@ pub fn tools() -> Vec<Tool> {
                 req(
                     "outputPath",
                     Ty::Str,
-                    "where to save the .docx (inside the tools output folder)",
+                    "where to save the .docx (relative to the current folder; sub-folders are created)",
                 ),
                 req("content", Ty::Str, "frontmatter + enhanced markdown"),
             ],
@@ -53,7 +53,7 @@ pub fn tools() -> Vec<Tool> {
                 req(
                     "source",
                     Ty::Str,
-                    "the .docx to edit (must be in the tools output folder unless outputPath is given)",
+                    "the .docx to edit (must be inside the current folder unless outputPath is given)",
                 ),
                 req("operations", Ty::Str, "JSON array of operations"),
                 opt(

@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use agent::input::{Choice, Command, LineEditor, Read, command_choices, command_help};
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
@@ -659,15 +660,56 @@ fn print_stats(s: &GenStats) {
     );
 }
 
-const HELP: &str = "Commands:
-  /new                 start a new conversation
-  /history             list recent conversations
-  /resume <id>         continue a saved conversation
-  /persona [name]      show personas or switch this conversation's persona
-  /model [id]          show models or switch this conversation's model
-  /regen               regenerate the last answer
-  /tools [on|off]      let the model call built-in tools (math, web, files…)
-  /exit                quit          (Ctrl-C stops a running answer)";
+const COMMANDS: &[Command] = &[
+    Command::new("new", "", "start a new conversation"),
+    Command::new("history", "", "list recent conversations"),
+    Command::new("resume", "<id>", "continue a saved conversation"),
+    Command::new("persona", "[name]", "show personas or switch this conversation's persona"),
+    Command::new("model", "[id]", "show models or switch this conversation's model"),
+    Command::new("regen", "", "regenerate the last answer"),
+    Command::new("tools", "[on|off]", "let the model call built-in tools (math, web, files…)"),
+    Command::new("help", "", "this help"),
+    Command::new("exit", "", "quit          (Ctrl-C stops a running answer)"),
+];
+
+/// The slash-command popup, with models, personas and saved conversations as sub-menus.
+fn chat_menu(app: &App, words: &[&str]) -> Vec<Choice> {
+    match words {
+        [] => command_choices(COMMANDS),
+        ["/model"] => app
+            .registry()
+            .map(|r| r.models.iter().map(|m| Choice::new(&m.id, format!("{} · {}", m.device, m.repo))).collect())
+            .unwrap_or_default(),
+        ["/persona"] => app
+            .store
+            .personas()
+            .map(|ps| {
+                ps.iter()
+                    .map(|p| {
+                        let d: String = p.system_prompt.chars().take(60).collect();
+                        Choice::new(&p.name, d)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ["/resume"] => app
+            .store
+            .conversations(50)
+            .map(|cs| {
+                cs.iter()
+                    .map(|c| {
+                        Choice::new(
+                            c.id.get(..8).unwrap_or(&c.id),
+                            format!("{}  · {}", c.title, c.updated.get(..16).unwrap_or("")),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ["/tools"] => vec![Choice::new("on", ""), Choice::new("off", "")],
+        _ => Vec::new(),
+    }
+}
 
 fn repl(
     app: &App,
@@ -698,21 +740,17 @@ fn repl(
         println!("\x1b[1m{}>\x1b[0m {}", m.role, m.content);
     }
 
-    let mut rl = rustyline::Editor::<PromptColor, rustyline::history::DefaultHistory>::new()?;
-    rl.set_helper(Some(PromptColor));
+    let mut rl = LineEditor::new();
     loop {
-        let line = match rl.readline("you> ") {
-            Ok(l) => l,
-            Err(
-                rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof,
-            ) => break,
-            Err(e) => return Err(e.into()),
+        let line = match rl.read("\x1b[1;34myou>\x1b[0m ", &mut |w: &[&str]| chat_menu(app, w))? {
+            Read::Line(l) => l,
+            Read::Interrupted | Read::Eof => break,
         };
         let input = line.trim();
         if input.is_empty() {
             continue;
         }
-        let _ = rl.add_history_entry(input);
+        rl.add_history(input);
 
         let mut regen = false;
         if let Some(cmd) = input.strip_prefix('/') {
@@ -722,7 +760,7 @@ fn repl(
                 .unwrap_or((cmd, ""));
             match name {
                 "exit" | "quit" | "q" => break,
-                "help" | "?" => println!("{HELP}"),
+                "help" | "?" => println!("{}", command_help(COMMANDS)),
                 "new" => {
                     conv = app.store.create_conversation(&conv.model, &conv.persona)?;
                     println!("New conversation {}", &conv.id[..8]);
@@ -788,7 +826,7 @@ fn repl(
                     };
                     println!("Tools {}", if use_tools { "on" } else { "off" });
                 }
-                _ => println!("Unknown command. {HELP}"),
+                _ => println!("Unknown command. {}", command_help(COMMANDS)),
             }
             if !regen {
                 continue;
@@ -855,32 +893,6 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     out
 }
 
-/// Colors the REPL prompt. The color is applied here rather than embedded in
-/// the prompt string so rustyline measures the prompt's visible width and
-/// places the cursor right after it.
-struct PromptColor;
-
-impl rustyline::highlight::Highlighter for PromptColor {
-    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
-        &'s self,
-        prompt: &'p str,
-        _default: bool,
-    ) -> std::borrow::Cow<'b, str> {
-        let body = prompt.trim_end();
-        std::borrow::Cow::Owned(format!(
-            "\x1b[1;34m{body}\x1b[0m{}",
-            &prompt[body.len()..]
-        ))
-    }
-}
-impl rustyline::completion::Completer for PromptColor {
-    type Candidate = String;
-}
-impl rustyline::hint::Hinter for PromptColor {
-    type Hint = String;
-}
-impl rustyline::validate::Validator for PromptColor {}
-impl rustyline::Helper for PromptColor {}
 
 /// After a draft is chosen: measure it on each device when asked (`--bench`), or when both the
 /// NPU and the iGPU could run it and it hasn't been measured, so the faster one goes first.

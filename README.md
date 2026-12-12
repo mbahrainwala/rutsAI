@@ -915,8 +915,9 @@ the web UI. API clients get it as a `<think>…</think>` block at the start of t
   folder. The project folder is skipped when it's too broad: a drive root, your home folder itself,
   or the Windows folder (a service's `System32`). Secrets (`.ssh`, `.env`, key files…) and rustAI's
   own data are always refused.
-- Files are created or edited only inside `write_dir` (default: `Documents\rustAI`). To edit a file
-  elsewhere, the tool saves the edited copy there.
+- Files are created or edited only inside `write_dir`: by default the **folder rustAI was started in**,
+  with sub-folders created as needed (`docs/notes.md`). When that folder is too broad (see above),
+  `Documents\rustAI` is used instead. To edit a file elsewhere, the tool saves the edited copy there.
 - Requests from other machines can't touch the server's files unless `remote_file_access = true`;
   they can still attach files.
 - Web tools can't reach localhost or private network addresses (checked after DNS and on every
@@ -1197,7 +1198,7 @@ network = true              # web search, fetch, Wikipedia, stocks, HTTP
 allow_private_network = false
 # read_dirs = ["C:/Users/me/Documents", "D:/Projects"]   # default: Documents, Downloads, Desktop
 read_cwd = true             # also read the folder rustAI is started in, and its subfolders
-# write_dir = "C:/Users/me/Documents/rustAI"              # where created/edited files go
+# write_dir = "C:/Users/me/Documents/rustAI"              # where created/edited files go (default: the folder rustAI runs in)
 remote_file_access = false  # let requests from other machines read/write this machine's files
 openai_api = true           # use built-in tools for /v1 requests that don't send their own `tools`
 
@@ -1330,7 +1331,7 @@ crates/
     shim/               rustai_spec.dll: a small C++ wrapper with a C interface over the GenAI C++
                         API, for speculative decoding (the C API can't take a draft model)
   rustai/
-    src/main.rs         CLI (clap) and terminal chat (rustyline)
+    src/main.rs         CLI (clap) and terminal chat
     src/app.rs          Shared state: config, registry, store, engine
     src/device.rs       npu/cpu/igpu/dgpu, and mapping them to OpenVINO devices
     src/gpu.rs          NVIDIA/AMD/Intel GPU detection and the automatic backend choice

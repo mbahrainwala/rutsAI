@@ -67,22 +67,31 @@ impl Policy {
                 })
                 .unwrap_or_default(),
         };
+        let cwd = std::env::current_dir()
+            .ok()
+            .and_then(|d| project_dir(&d, &home));
         if c.read_cwd
-            && let Some(cwd) = std::env::current_dir()
-                .ok()
-                .and_then(|d| project_dir(&d, &home))
-            && !read_dirs.iter().any(|d| d == &cwd)
+            && let Some(cwd) = &cwd
+            && !read_dirs.iter().any(|d| d == cwd)
         {
-            read_dirs.push(cwd);
+            read_dirs.push(cwd.clone());
         }
-        let write_dir = match &c.write_dir {
-            Some(d) => expand(d, &home),
-            None => dirs
+        // Files are written in the folder rustAI runs in (subfolders created as needed). When
+        // that folder is too broad to expose (a service in System32, a drive root, the home
+        // folder), Documents\rustAI is used instead.
+        let write_dir = match (&c.write_dir, cwd) {
+            (Some(d), _) => expand(d, &home),
+            (None, Some(cwd)) => cwd,
+            (None, None) => dirs
                 .as_ref()
                 .and_then(|d| d.document_dir().map(Path::to_path_buf))
                 .unwrap_or(home.clone())
                 .join("rustAI"),
         };
+        // The model may read back what it wrote.
+        if !read_dirs.iter().any(|d| write_dir.starts_with(d)) {
+            read_dirs.push(write_dir.clone());
+        }
         Self {
             enabled: c.enabled,
             network: c.network,
@@ -192,6 +201,14 @@ impl Policy {
                 .ok_or_else(|| anyhow!("output path needs a file name"))?,
         );
         deny_secrets(&out)?;
+        if self
+            .deny_dirs
+            .iter()
+            .filter_map(|d| dunce_canonical(d).ok())
+            .any(|d| out.starts_with(&d))
+        {
+            bail!("{} is rustAI's private data folder", out.display());
+        }
         Ok(out)
     }
 
@@ -378,6 +395,15 @@ mod tests {
                 .starts_with(dunce_canonical(&dir.join("out")).unwrap())
         );
         assert!(p.writable("sub/x.xlsx").is_ok());
+        // Sub-folders are created on demand.
+        let deep = p.writable("a/b/c/notes.md").unwrap();
+        assert!(deep.parent().unwrap().is_dir());
+        // rustAI's data folder stays off-limits even inside the write folder.
+        let inside = Policy {
+            deny_dirs: vec![dir.join("out/data")],
+            ..policy(&dir)
+        };
+        assert!(inside.writable("data/config.toml").is_err());
         assert!(p.writable("../x.txt").is_err());
         assert!(
             p.writable(&dir.join("other/x.txt").to_string_lossy())

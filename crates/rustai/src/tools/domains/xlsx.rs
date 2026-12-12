@@ -40,7 +40,7 @@ pub fn tools() -> Vec<Tool> {
                 req(
                     "outputPath",
                     Ty::Str,
-                    "where to save the .xlsx (inside the tools output folder)",
+                    "where to save the .xlsx (relative to the current folder; sub-folders are created)",
                 ),
                 req("content", Ty::Str, "frontmatter + sheet definitions"),
             ],
@@ -56,7 +56,7 @@ pub fn tools() -> Vec<Tool> {
                 req(
                     "source",
                     Ty::Str,
-                    "the .xlsx to edit (must be in the tools output folder unless outputPath is given)",
+                    "the .xlsx to edit (must be inside the current folder unless outputPath is given)",
                 ),
                 req("operations", Ty::Str, "JSON array of operations"),
                 opt(

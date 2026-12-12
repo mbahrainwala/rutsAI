@@ -13,6 +13,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 
+use agent::input::{Choice, Command, LineEditor, Read, command_choices, command_help};
+
 use crate::client::{Client, Sse};
 use crate::config::{ClientConfig, Server};
 
@@ -748,15 +750,93 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
     Ok(())
 }
 
-const HELP: &str = "Commands:
-  /new                 start a new conversation
-  /history             list recent conversations
-  /resume <id>         continue a saved conversation
-  /persona [name]      show personas or switch this conversation's persona
-  /model [id]          show models or switch this conversation's model
-  /regen               regenerate the last answer
-  /status              server status
-  /exit                quit          (Ctrl-C stops a running answer)";
+const COMMANDS: &[Command] = &[
+    Command::new("new", "", "start a new conversation"),
+    Command::new("history", "", "list recent conversations"),
+    Command::new("resume", "<id>", "continue a saved conversation"),
+    Command::new("persona", "[name]", "show personas or switch this conversation's persona"),
+    Command::new("model", "[id]", "show models or switch this conversation's model"),
+    Command::new("regen", "", "regenerate the last answer"),
+    Command::new("status", "", "server status"),
+    Command::new("help", "", "this help"),
+    Command::new("exit", "", "quit          (Ctrl-C stops a running answer)"),
+];
+
+/// The slash-command popup. Lists from the server are fetched once per prompt, when first
+/// shown.
+struct ChatMenu<'c> {
+    c: &'c Client,
+    models: Option<Vec<Choice>>,
+    personas: Option<Vec<Choice>>,
+    convs: Option<Vec<Choice>>,
+}
+
+impl<'c> ChatMenu<'c> {
+    fn new(c: &'c Client) -> Self {
+        Self {
+            c,
+            models: None,
+            personas: None,
+            convs: None,
+        }
+    }
+
+    fn list(c: &Client, path: &str, f: impl Fn(&Value) -> Choice) -> Vec<Choice> {
+        c.get(path)
+            .ok()
+            .and_then(|v| v.as_array().map(|a| a.iter().map(&f).collect()))
+            .unwrap_or_default()
+    }
+
+    fn choices(&mut self, words: &[&str]) -> Vec<Choice> {
+        let c = self.c;
+        match words {
+            [] => command_choices(COMMANDS),
+            ["/model"] => self
+                .models
+                .get_or_insert_with(|| {
+                    Self::list(c, "/api/models", |m| {
+                        Choice::new(
+                            s(&m["id"]),
+                            format!(
+                                "{:.1} GB · {}{}",
+                                m["size_bytes"].as_f64().unwrap_or(0.0) / 1e9,
+                                s(&m["device"]),
+                                if m["default"] == json!(true) { " · default" } else { "" }
+                            ),
+                        )
+                    })
+                })
+                .clone(),
+            ["/persona"] => self
+                .personas
+                .get_or_insert_with(|| {
+                    Self::list(c, "/api/personas", |p| {
+                        Choice::new(s(&p["name"]), truncate(s(&p["system_prompt"]), 60))
+                    })
+                })
+                .clone(),
+            ["/resume"] => self
+                .convs
+                .get_or_insert_with(|| {
+                    let mut v = Self::list(c, "/api/conversations", |cv| {
+                        Choice::new(
+                            short(s(&cv["id"])),
+                            format!(
+                                "{}  · {}",
+                                truncate(s(&cv["title"]), 44),
+                                s(&cv["updated"]).get(..16).unwrap_or("")
+                            ),
+                        )
+                    });
+                    v.truncate(50);
+                    v
+                })
+                .clone(),
+            _ => Vec::new(),
+        }
+    }
+}
 
 fn repl(
     c: &Client,
@@ -780,21 +860,18 @@ fn repl(
         s(&conv["persona"])
     );
 
-    let mut rl = rustyline::Editor::<PromptColor, rustyline::history::DefaultHistory>::new()?;
-    rl.set_helper(Some(PromptColor));
+    let mut rl = LineEditor::new();
     loop {
-        let line = match rl.readline("you> ") {
-            Ok(l) => l,
-            Err(
-                rustyline::error::ReadlineError::Interrupted | rustyline::error::ReadlineError::Eof,
-            ) => break,
-            Err(e) => return Err(e.into()),
+        let mut menu = ChatMenu::new(c);
+        let line = match rl.read("\x1b[1;34myou>\x1b[0m ", &mut |w: &[&str]| menu.choices(w))? {
+            Read::Line(l) => l,
+            Read::Interrupted | Read::Eof => break,
         };
         let input = line.trim();
         if input.is_empty() {
             continue;
         }
-        let _ = rl.add_history_entry(input);
+        rl.add_history(input);
         let id = s(&conv["id"]).to_string();
 
         let mut body = json!({"content": input});
@@ -806,7 +883,7 @@ fn repl(
             let res: Result<()> = (|| {
                 match name {
                     "exit" | "quit" | "q" => return Err(anyhow::anyhow!("__exit")),
-                    "help" | "?" => println!("{HELP}"),
+                    "help" | "?" => println!("{}", command_help(COMMANDS)),
                     "status" => status(c, label)?,
                     "new" => {
                         conv = new_conversation(
@@ -857,7 +934,7 @@ fn repl(
                         println!("Model: {}", s(&conv["model"]));
                     }
                     "regen" => body = json!({"regenerate": true}),
-                    _ => println!("Unknown command. {HELP}"),
+                    _ => println!("Unknown command. {}", command_help(COMMANDS)),
                 }
                 Ok(())
             })();
@@ -1155,29 +1232,3 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     out
 }
 
-/// Colors the REPL prompt. The color is applied here rather than embedded in
-/// the prompt string so rustyline measures the prompt's visible width and
-/// places the cursor right after it.
-struct PromptColor;
-
-impl rustyline::highlight::Highlighter for PromptColor {
-    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(
-        &'s self,
-        prompt: &'p str,
-        _default: bool,
-    ) -> std::borrow::Cow<'b, str> {
-        let body = prompt.trim_end();
-        std::borrow::Cow::Owned(format!(
-            "\x1b[1;34m{body}\x1b[0m{}",
-            &prompt[body.len()..]
-        ))
-    }
-}
-impl rustyline::completion::Completer for PromptColor {
-    type Candidate = String;
-}
-impl rustyline::hint::Hinter for PromptColor {
-    type Hint = String;
-}
-impl rustyline::validate::Validator for PromptColor {}
-impl rustyline::Helper for PromptColor {}

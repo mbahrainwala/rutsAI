@@ -198,10 +198,12 @@ impl Ctx {
     #[cfg(test)]
     pub fn test() -> Self {
         let dir = std::env::temp_dir();
-        let policy = Policy::from_config(
-            &crate::config::ToolsConfig::default(),
-            &dir.join("rustai-test-data"),
-        );
+        // Tests write into the temp folder, not the folder `cargo test` runs in.
+        let cfg = crate::config::ToolsConfig {
+            write_dir: Some(dir.join("rustai-test-out").to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let policy = Policy::from_config(&cfg, &dir.join("rustai-test-data"));
         Toolkit::new(policy, dir).ctx(Scope::local())
     }
 }

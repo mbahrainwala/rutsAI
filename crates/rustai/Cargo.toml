@@ -33,7 +33,6 @@ axum = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
 rust-embed = "8"
 mime_guess = "2"
-rustyline = "17"
 ctrlc = "3"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 base64 = "0.22"

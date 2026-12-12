@@ -87,6 +87,8 @@ fn index() -> &'static Index {
     })
 }
 
+const WRITE_TEXT_FILE: &str = "write_text_file";
+
 /// Relevance of every tool to `query`.
 pub fn scores(query: &str) -> Vec<f32> {
     let ix = index();
@@ -104,7 +106,17 @@ pub fn scores(query: &str) -> Vec<f32> {
         }
         out[i] = s;
     }
-    for (name, boost) in rules(query) {
+    let rules = rules(query);
+    // "write" alone ("write me a poem") is not a request for a file: the generic file writer
+    // only comes along when the message names a file (see `rules`).
+    if !rules.iter().any(|(n, _)| *n == WRITE_TEXT_FILE)
+        && let Some(i) = catalog::all()
+            .iter()
+            .position(|t| t.name == WRITE_TEXT_FILE)
+    {
+        out[i] = 0.0;
+    }
+    for (name, boost) in rules {
         if let Some(i) = catalog::all().iter().position(|t| t.name == name) {
             out[i] += boost;
         }
@@ -152,6 +164,54 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
             r.push((tool, 6.0));
         }
     }
+    // "create a file", "save it to notes.md", "write this to a file": a write is asked for.
+    let wants_write = [
+        "write", "create", "save", "make", "generate", "put", "store", "export",
+    ]
+    .iter()
+    .any(|w| lower.contains(w));
+    let names_file = lower.contains("file")
+        || lower.contains("save it")
+        || lower.contains("save this")
+        || names_text_file(&lower)
+        || [
+            "script",
+            "program",
+            "source code",
+            "class",
+            "module",
+            "makefile",
+            "dockerfile",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
+    if wants_write && names_file {
+        r.push((WRITE_TEXT_FILE, 6.0));
+    } else if names_text_file(&lower) {
+        // "explain src/main.rs", "what does Main.java do": read it.
+        r.push(("read_file", 6.0));
+    }
+    // The project folder as a whole: "read the files in this folder", "where is X used".
+    if [
+        "this folder",
+        "current folder",
+        "project",
+        "codebase",
+        "code base",
+        "sub folder",
+        "subfolder",
+        "repo",
+        "all the files",
+        "all files",
+        "every file",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        r.push(("read_files", 4.0));
+        r.push(("list_directory", 3.0));
+        r.push(("search_files", 3.0));
+    }
     if lower.contains("attached file") {
         r.push(("file_info", 1.0));
     }
@@ -164,6 +224,23 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
         }
     }
     r
+}
+
+/// Extensions of plain-text files `write_text_file` is meant for: notes, data, config, code.
+const TEXT_EXTS: &[&str] = &[
+    "txt", "md", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf",
+    "log", "html", "htm", "css", "scss", "svg", "sql", "py", "rs", "js", "mjs", "ts", "tsx", "jsx",
+    "java", "kt", "kts", "scala", "groovy", "gradle", "c", "h", "cpp", "cc", "cxx", "hpp", "hh",
+    "cs", "fs", "vb", "go", "rb", "php", "pl", "lua", "r", "swift", "m", "dart", "sh", "bash",
+    "zsh", "ps1", "bat", "cmd", "vue", "svelte", "tex", "proto", "graphql",
+];
+
+/// Whether `lower` names a file such as `Main.java` or `src/app.py` with a text extension.
+fn names_text_file(lower: &str) -> bool {
+    lower
+        .split(|c: char| c.is_whitespace() || "\"'`,;:()[]{}<>".contains(c))
+        .filter_map(|w| w.trim_end_matches(['.', '?', '!']).rsplit_once('.'))
+        .any(|(stem, ext)| !stem.is_empty() && TEXT_EXTS.contains(&ext))
 }
 
 /// Up to `max` relevant tools for `query`, best first. Weak matches are dropped: a message that
@@ -208,8 +285,36 @@ mod tests {
     }
 
     #[test]
+    fn file_writes() {
+        assert!(
+            names("create a file called notes.md with a todo list").contains(&"write_text_file")
+        );
+        assert!(
+            names("write a python script that renames photos and save it to a file")
+                .contains(&"write_text_file")
+        );
+        assert!(names("make me a hello.py").contains(&"write_text_file"));
+        for q in [
+            "create Main.java that prints hello",
+            "write a C program in src/main.c",
+            "generate a bash script to back up my photos",
+            "create a Makefile for this project",
+        ] {
+            assert!(names(q).contains(&"write_text_file"), "{q}");
+        }
+        assert!(!names("write me a short poem about autumn").contains(&"write_text_file"));
+        assert!(names("explain what src/app.py does").contains(&"read_file"));
+        assert!(
+            names("read all the files in this folder and summarize them").contains(&"read_files")
+        );
+        assert!(names("find where parse_config is used in the project").contains(&"search_files"));
+        assert!(!names("what is 3.5 times 2").contains(&"write_text_file"));
+    }
+
+    #[test]
     fn chit_chat_needs_no_tools() {
         assert!(names("hi, how are you?").is_empty());
-        assert!(names("write me a short poem about autumn").len() <= 1);
+        let n = names("write me a short poem about autumn");
+        assert!(n.len() <= 1, "{n:?}");
     }
 }

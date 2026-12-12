@@ -244,7 +244,377 @@ pub fn tools() -> Vec<Tool> {
             access: Access::ReadFiles,
             run: read_text_file,
         },
+        Tool {
+            name: "write_text_file",
+            group: "files",
+            description: "Create or overwrite a plain-text file (.txt .md .csv .json .html, source code such as .py .java .c .cpp .js .go .rs, scripts, config) in the folder rustAI is running in. Relative paths go inside it, and missing sub-folders are created (e.g. docs/notes.md). Use doc_create / excel_create for Word and Excel files.",
+            keywords: "write create save new text file notes code script markdown txt md csv json html output export",
+            params: vec![
+                req(
+                    "path",
+                    Ty::Str,
+                    "path relative to the current folder, e.g. notes.md or src/utils/helpers.py",
+                ),
+                req("content", Ty::Str, "the full text to write"),
+                opt(
+                    "append",
+                    Ty::Bool,
+                    "add to the end of the file instead of replacing it (default false)",
+                ),
+            ],
+            access: Access::WriteFiles,
+            run: write_text_file,
+        },
+        Tool {
+            name: "read_file",
+            group: "files",
+            description: "Read any file in an allowed folder (the folder rustAI runs in and its sub-folders, Documents, Downloads, Desktop): source code and text are returned as-is, PDFs, Word/PowerPoint, Excel and images (OCR) are converted to text automatically. Relative paths are inside the current folder.",
+            keywords: "read open file contents show view code source pdf image picture document project folder look at",
+            params: vec![
+                req(
+                    "path",
+                    Ty::Str,
+                    "file path, e.g. src/main.rs, docs/spec.pdf, diagram.png",
+                ),
+                opt(
+                    "maxChars",
+                    Ty::Int,
+                    "characters to return for text files (default 20000)",
+                ),
+            ],
+            access: Access::ReadFiles,
+            run: read_file,
+        },
+        Tool {
+            name: "read_files",
+            group: "files",
+            description: "Read all files in a folder and its sub-folders at once (code, text, PDFs, documents, images), optionally only those matching a glob. Each file is shortened to fit; read_file gives one file in full. Skips hidden folders and build output (.git, target, node_modules…).",
+            keywords: "read all files folder project sub folders contents every file codebase overview summarize directory recursive",
+            params: vec![
+                opt("path", Ty::Str, "folder (default: the current folder)"),
+                opt(
+                    "pattern",
+                    Ty::Str,
+                    "glob filter on file names, e.g. *.java or *.{py,md}",
+                ),
+                opt(
+                    "depth",
+                    Ty::Int,
+                    "how many folder levels to go down (default 4, max 10)",
+                ),
+            ],
+            access: Access::ReadFiles,
+            run: read_files,
+        },
+        Tool {
+            name: "search_files",
+            group: "files",
+            description: "Search the contents of files in a folder and all its sub-folders for text or a regex (like grep); returns matching lines with file names and line numbers. Text and code files only.",
+            keywords: "search find grep text in files code where used defined occurrences project folder sub folders",
+            params: vec![
+                req(
+                    "query",
+                    Ty::Str,
+                    "text to find (case-insensitive), or a regex when regex=true",
+                ),
+                opt("path", Ty::Str, "folder (default: the current folder)"),
+                opt("pattern", Ty::Str, "glob filter on file names, e.g. *.rs"),
+                opt(
+                    "regex",
+                    Ty::Bool,
+                    "treat query as a regular expression (default false)",
+                ),
+                opt(
+                    "maxResults",
+                    Ty::Int,
+                    "matching lines to return (default 100)",
+                ),
+            ],
+            access: Access::ReadFiles,
+            run: search_files,
+        },
     ]
+}
+
+/// Folders never walked into by read_files / search_files: version control, dependencies and
+/// build output, which are large and rarely what the user means.
+const SKIP_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    "__pycache__",
+    "venv",
+    "dist",
+    "build",
+    "out",
+    "bin",
+    "obj",
+];
+
+const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"];
+
+/// Files under `root` (allowed by the read policy) whose names match `pat`, sorted by path.
+fn walk(ctx: &Ctx, root: &Path, pat: Option<&str>, depth: usize) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, d)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if d + 1 < depth && !SKIP_DIRS.iter().any(|s| name.eq_ignore_ascii_case(s)) {
+                    stack.push((path, d + 1));
+                }
+            } else if ft.is_file()
+                && pat.is_none_or(|p| glob(p, &name))
+                && ctx.readable(&path.to_string_lossy()).is_ok()
+            {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Whether bytes look like a binary file (a NUL byte near the start).
+fn is_binary(b: &[u8]) -> bool {
+    b.iter().take(8192).any(|&c| c == 0)
+}
+
+/// The tool that reads files of this kind, if it isn't plain text.
+fn reader_for(path: &Path) -> Option<&'static str> {
+    let ext = ext_of(&path.to_string_lossy());
+    let head: Vec<u8> = std::fs::File::open(path)
+        .and_then(|f| {
+            use std::io::Read;
+            let mut b = Vec::new();
+            f.take(4096).read_to_end(&mut b)?;
+            Ok(b)
+        })
+        .unwrap_or_default();
+    let kind = match sniff(&head) {
+        "" | "zip" | "ole" => ext.as_str(),
+        k => k,
+    };
+    match kind {
+        "pdf" => Some("pdf_to_text"),
+        "docx" | "doc" | "odt" | "pptx" | "rtf" => Some("doc_to_text"),
+        "xlsx" | "xls" | "ods" => Some("excel_to_text"),
+        k if IMAGE_EXTS.contains(&k) => Some("image_to_text"),
+        _ => None,
+    }
+}
+
+/// Read one file as text, whatever its type. `max` caps plain text.
+fn read_any(ctx: &Ctx, path: &Path, max: usize) -> Result<String> {
+    let p = path.to_string_lossy().to_string();
+    if let Some(tool) = reader_for(path) {
+        let t = crate::tools::catalog::get(tool).ok_or_else(|| anyhow!("{tool} is missing"))?;
+        return (t.run)(ctx, &Args::from_value(&serde_json::json!({ "source": p }))?);
+    }
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    if is_binary(&bytes) {
+        bail!(
+            "{} is a binary file ({}) that can't be shown as text",
+            path.display(),
+            size(bytes.len() as u64)
+        );
+    }
+    Ok(clip(&decode_text(&bytes), max))
+}
+
+fn read_file(ctx: &Ctx, a: &Args) -> Result<String> {
+    let path = ctx.readable(&a.str("path")?)?;
+    if path.is_dir() {
+        bail!(
+            "{} is a folder: use list_directory or read_files",
+            path.display()
+        );
+    }
+    let max = match a.opt_i64("maxChars")? {
+        Some(n) if n > 0 => n as usize,
+        _ => 20_000,
+    };
+    let text = read_any(ctx, &path, max.min(200_000))?;
+    Ok(format!(
+        "{}\n\n{text}",
+        heading(&path.display().to_string())
+    ))
+}
+
+fn folder_arg(ctx: &Ctx, a: &Args) -> Result<std::path::PathBuf> {
+    let root = ctx.readable(&a.str_or("path", "."))?;
+    if !root.is_dir() {
+        bail!("{} is not a folder", root.display());
+    }
+    Ok(root)
+}
+
+fn rel(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn read_files(ctx: &Ctx, a: &Args) -> Result<String> {
+    let root = folder_arg(ctx, a)?;
+    let pat = a
+        .opt_str("pattern")
+        .filter(|p| !p.trim().is_empty() && p.trim() != "*");
+    let depth = a.opt_i64("depth")?.unwrap_or(4).clamp(1, 10) as usize;
+    let files = walk(ctx, &root, pat.as_deref().map(str::trim), depth);
+    if files.is_empty() {
+        return Ok(format!("No files found in {}.", root.display()));
+    }
+    // Share the result budget between the files; the rest are listed by name.
+    let budget = ctx.policy.max_result_chars.max(4000);
+    let per = (budget / files.len()).clamp(400, 8000);
+    let mut out = format!("{} files in {}\n", files.len(), root.display());
+    let mut skipped = Vec::new();
+    for f in &files {
+        let name = rel(&root, f);
+        if out.len() + 200 > budget {
+            skipped.push(name);
+            continue;
+        }
+        let body = match read_any(ctx, f, per) {
+            Ok(t) => clip(&t, per),
+            Err(e) => format!("({e})"),
+        };
+        out.push_str(&format!("\n=== {name} ===\n{}\n", body.trim_end()));
+    }
+    if !skipped.is_empty() {
+        out.push_str(&format!(
+            "\n{} more files not shown (read them with read_file): {}",
+            skipped.len(),
+            skipped.join(", ")
+        ));
+    }
+    Ok(out)
+}
+
+fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
+    let root = folder_arg(ctx, a)?;
+    let query = a.str("query")?;
+    let re = if a.bool_or("regex", false)? {
+        regex::RegexBuilder::new(&query)
+            .case_insensitive(true)
+            .build()?
+    } else {
+        regex::RegexBuilder::new(&regex::escape(&query))
+            .case_insensitive(true)
+            .build()?
+    };
+    let pat = a
+        .opt_str("pattern")
+        .filter(|p| !p.trim().is_empty() && p.trim() != "*");
+    let max = a.opt_i64("maxResults")?.unwrap_or(100).clamp(1, 1000) as usize;
+    let files = walk(ctx, &root, pat.as_deref().map(str::trim), 12);
+    let mut hits = Vec::new();
+    let mut in_files = 0;
+    let mut more = 0;
+    for f in &files {
+        let Ok(m) = f.metadata() else { continue };
+        if m.len() > 5 * 1024 * 1024 || reader_for(f).is_some() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(f) else {
+            continue;
+        };
+        if is_binary(&bytes) {
+            continue;
+        }
+        let text = decode_text(&bytes);
+        let mut found = false;
+        for (i, line) in text.lines().enumerate() {
+            if re.is_match(line) {
+                found = true;
+                if hits.len() < max {
+                    hits.push(format!(
+                        "{}:{}: {}",
+                        rel(&root, f),
+                        i + 1,
+                        clip(line.trim(), 200)
+                    ));
+                } else {
+                    more += 1;
+                }
+            }
+        }
+        in_files += found as usize;
+    }
+    if hits.is_empty() {
+        return Ok(format!(
+            "No matches for '{query}' in {} files under {}.",
+            files.len(),
+            root.display()
+        ));
+    }
+    let mut s = format!(
+        "{} matching lines in {in_files} files under {}:\n{}",
+        hits.len() + more,
+        root.display(),
+        hits.join("\n")
+    );
+    if more > 0 {
+        s.push_str(&format!(
+            "\n… {more} more (narrow the search or raise maxResults)"
+        ));
+    }
+    Ok(s)
+}
+
+/// Largest text file `write_text_file` will produce.
+const MAX_WRITE_BYTES: usize = 10 * 1024 * 1024;
+
+fn write_text_file(ctx: &Ctx, a: &Args) -> Result<String> {
+    let path = a.str("path")?;
+    let content = a.str("content")?;
+    let append = a.bool_or("append", false)?;
+    if content.len() > MAX_WRITE_BYTES {
+        bail!(
+            "content is {}; the limit is {}",
+            size(content.len() as u64),
+            size(MAX_WRITE_BYTES as u64)
+        );
+    }
+    let out = ctx.writable(&path)?;
+    if out.is_dir() {
+        bail!("{} is a folder; give a file name", out.display());
+    }
+    let existed = out.exists();
+    if append {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&out)
+            .with_context(|| format!("cannot open {}", out.display()))?;
+        f.write_all(content.as_bytes())
+            .with_context(|| format!("cannot write {}", out.display()))?;
+    } else {
+        std::fs::write(&out, &content)
+            .with_context(|| format!("cannot write {}", out.display()))?;
+    }
+    let verb = match (append, existed) {
+        (true, true) => "Appended to",
+        (false, true) => "Overwrote",
+        _ => "Created",
+    };
+    Ok(format!(
+        "{verb} {} ({}, {} lines).",
+        out.display(),
+        size(content.len() as u64),
+        content.lines().count()
+    ))
 }
 
 fn list_directory(ctx: &Ctx, a: &Args) -> Result<String> {
@@ -492,5 +862,90 @@ mod tests {
         assert_eq!(decode_text(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
         assert_eq!(decode_text(&[b'c', b'a', b'f', 0xE9]), "café");
         assert_eq!(size(1536), "1.5 KB");
+    }
+
+    #[test]
+    fn read_and_search_folder() {
+        let ctx = Ctx::test();
+        let dir = format!("rustai-read-{}", std::process::id());
+        let w = |p: &str, c: &str| {
+            write_text_file(
+                &ctx,
+                &Args::of(serde_json::json!({ "path": format!("{dir}/{p}"), "content": c })),
+            )
+            .unwrap();
+        };
+        w("Main.java", "class Main { void hello() {} }\n");
+        w("src/deep/util.c", "int hello(void) { return 1; }\n");
+        w("target/junk.txt", "hello from build output\n");
+        let root = ctx
+            .writable(&format!("{dir}/x"))
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let rp = root.to_string_lossy().to_string();
+
+        let one = read_file(
+            &ctx,
+            &Args::of(
+                serde_json::json!({ "path": root.join("src/deep/util.c").to_string_lossy() }),
+            ),
+        )
+        .unwrap();
+        assert!(one.contains("int hello"), "{one}");
+
+        let all = read_files(&ctx, &Args::of(serde_json::json!({ "path": rp }))).unwrap();
+        assert!(
+            all.contains("=== Main.java ===") && all.contains("=== src/deep/util.c ==="),
+            "{all}"
+        );
+        assert!(!all.contains("junk"), "build output is skipped: {all}");
+        let java = read_files(
+            &ctx,
+            &Args::of(serde_json::json!({ "path": rp, "pattern": "*.java" })),
+        )
+        .unwrap();
+        assert!(java.starts_with("1 files"), "{java}");
+
+        let hits = search_files(
+            &ctx,
+            &Args::of(serde_json::json!({ "path": rp, "query": "HELLO" })),
+        )
+        .unwrap();
+        assert!(
+            hits.contains("Main.java:1:") && hits.contains("src/deep/util.c:1:"),
+            "{hits}"
+        );
+        let re = search_files(
+            &ctx,
+            &Args::of(serde_json::json!({ "path": rp, "query": "int\\s+hello", "regex": true })),
+        )
+        .unwrap();
+        assert!(re.starts_with("1 matching"), "{re}");
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn write_and_append() {
+        let ctx = Ctx::test();
+        let name = format!("rustai-write-{}.md", std::process::id());
+        let args = |c: &str, append: bool| {
+            Args::of(serde_json::json!({ "path": name, "content": c, "append": append }))
+        };
+        let r = write_text_file(&ctx, &args("# Title\n", false)).unwrap();
+        assert!(r.starts_with("Created"), "{r}");
+        let r = write_text_file(&ctx, &args("more\n", true)).unwrap();
+        assert!(r.starts_with("Appended"), "{r}");
+        let p = ctx.writable(&name).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "# Title\nmore\n");
+        std::fs::remove_file(p).ok();
+        assert!(
+            write_text_file(
+                &ctx,
+                &Args::of(serde_json::json!({ "path": "../x.txt", "content": "x" }))
+            )
+            .is_err()
+        );
     }
 }

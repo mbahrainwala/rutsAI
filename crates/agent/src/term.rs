@@ -5,6 +5,7 @@ use std::io::{BufRead, Write};
 
 use anyhow::Result;
 
+use crate::input::{Choice, Command, LineEditor, Read};
 use crate::tools::Todo;
 use crate::{Agent, Approval, Backend, Call, ToolOutcome, Ui};
 
@@ -254,16 +255,35 @@ impl Ui for TerminalUi {
     }
 }
 
-const HELP: &str = "Type a task and press Enter (end a line with \\ to continue it).
-  /clear          start over (forget the conversation)
-  /compact        summarize the conversation to free context
-  /context        show how much of the prompt window is used
-  /todos          show the task list
-  /auto [on|off]  approve edits and commands without asking
-  /think [on|off] show the model's reasoning
-  /help           this help
-  /exit           quit
-Ctrl-C stops the current task.";
+const COMMANDS: &[Command] = &[
+    Command::new("clear", "", "start over (forget the conversation)"),
+    Command::new("compact", "", "summarize the conversation to free context"),
+    Command::new("context", "", "show how much of the prompt window is used"),
+    Command::new("todos", "", "show the task list"),
+    Command::new(
+        "auto",
+        "[on|off]",
+        "approve edits and commands without asking",
+    ),
+    Command::new("think", "[on|off]", "show the model's reasoning"),
+    Command::new("help", "", "this help"),
+    Command::new("exit", "", "quit"),
+];
+
+fn help() -> String {
+    format!(
+        "Type a task and press Enter (end a line with \\ to continue it).\n{}\nCtrl-C stops the current task.",
+        crate::input::command_help(COMMANDS)
+    )
+}
+
+fn menu(words: &[&str]) -> Vec<Choice> {
+    match words {
+        [] => crate::input::command_choices(COMMANDS),
+        ["/auto"] | ["/think"] => vec![Choice::new("on", ""), Choice::new("off", "")],
+        _ => Vec::new(),
+    }
+}
 
 /// Run one task (non-interactive `-p`), then return.
 pub fn run_once<B: Backend>(agent: &mut Agent<B>, ui: &mut TerminalUi, task: &str) -> Result<()> {
@@ -277,13 +297,13 @@ pub fn repl<B: Backend>(agent: &mut Agent<B>, ui: &mut TerminalUi) -> Result<()>
         agent.backend.model_name(),
         agent.opts.workspace.display()
     );
-    let mut rl = rustyline::DefaultEditor::new()?;
+    let mut rl = LineEditor::new();
     loop {
         let mut input = String::new();
         let mut prompt = format!("{BOLD}>{RESET} ");
         loop {
-            match rl.readline(&prompt) {
-                Ok(line) => {
+            match rl.read(&prompt, &mut menu)? {
+                Read::Line(line) => {
                     if let Some(l) = line.strip_suffix('\\') {
                         input.push_str(l);
                         input.push('\n');
@@ -293,24 +313,23 @@ pub fn repl<B: Backend>(agent: &mut Agent<B>, ui: &mut TerminalUi) -> Result<()>
                     input.push_str(&line);
                     break;
                 }
-                Err(rustyline::error::ReadlineError::Interrupted) => {
+                Read::Interrupted => {
                     input.clear();
                     break;
                 }
-                Err(rustyline::error::ReadlineError::Eof) => return Ok(()),
-                Err(e) => return Err(e.into()),
+                Read::Eof => return Ok(()),
             }
         }
         let input = input.trim().to_string();
         if input.is_empty() {
             continue;
         }
-        let _ = rl.add_history_entry(&input);
+        rl.add_history(&input);
         if let Some(cmd) = input.strip_prefix('/') {
             let (name, arg) = cmd.split_once(' ').unwrap_or((cmd, ""));
             match name {
                 "exit" | "quit" | "q" => return Ok(()),
-                "help" | "?" => println!("{HELP}"),
+                "help" | "?" => println!("{}", help()),
                 "clear" | "new" => {
                     agent.clear();
                     println!("{DIM}Conversation cleared.{RESET}");
