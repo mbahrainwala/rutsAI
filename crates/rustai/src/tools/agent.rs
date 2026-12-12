@@ -15,7 +15,8 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use super::parse::{self, StreamFilter};
 use super::{Ctx, Tool, Toolkit, catalog, select, truncate};
-use crate::chat::session;
+use crate::chat::guard::{self, LoopGuard, Trip};
+use crate::chat::{compact, session};
 use crate::engine::worker::{Request, Target};
 use crate::engine::{ChatMessage, Engine, Event, GenParams, GenStats, Image, ToolCall};
 
@@ -37,21 +38,25 @@ pub struct Turn {
     pub mode: ToolMode,
     /// Prompt-token budget for this model (tool results are cut to fit).
     pub prompt_budget: usize,
+    /// Older turns to summarize into the prompt before answering (automatic compaction).
+    pub compact: Option<CompactJob>,
+    /// Reasoning budget in tokens before the loop guard steps in (0: no length limit).
+    pub think_budget: usize,
 }
 
-/// Start a turn. With tools off this is a plain engine request.
+/// Older turns that didn't fit the prompt window, to be summarized in front of `messages`.
+pub struct CompactJob {
+    /// The turns the summary replaces (the conversation's first `plan.split` turns).
+    pub older: Vec<ChatMessage>,
+    pub plan: compact::Plan,
+    pub compactor: Arc<compact::Compactor>,
+    /// The model's prompt window, which each summary request must fit.
+    pub budget: usize,
+}
+
+/// Start a turn on its own thread (compaction, loop guard, tools).
 pub fn start(engine: &Engine, kit: &Arc<Toolkit>, turn: Turn) -> Request {
     let cancel = Arc::new(AtomicBool::new(false));
-    if matches!(turn.mode, ToolMode::Off) {
-        return engine.submit(
-            turn.target,
-            turn.messages,
-            turn.images,
-            None,
-            turn.params,
-            cancel,
-        );
-    }
     let (tx, rx) = unbounded_channel();
     let engine = engine.clone();
     let kit = kit.clone();
@@ -163,6 +168,182 @@ fn estimate(messages: &[ChatMessage], tools: &Value) -> usize {
         + tools.to_string().len() / 3
 }
 
+/// How one guarded generation ended.
+enum Round {
+    /// Finished normally (or cancelled by the user: see the stats' finish reason).
+    Done(GenStats),
+    /// The loop guard stopped it; whether the model reasons in think tags.
+    Tripped(GenStats, Trip, bool),
+    /// An error was already sent.
+    Failed,
+}
+
+/// Run one generation, sending tokens to `out` (false = client gone) and other events to
+/// `tx`, and stop it if the loop guard trips. The user's `cancel` stops it too.
+#[allow(clippy::too_many_arguments)]
+fn generate_guarded(
+    engine: &Engine,
+    target: &Target,
+    messages: &[ChatMessage],
+    images: &[Image],
+    tools: Option<Arc<Value>>,
+    params: &GenParams,
+    think_budget: usize,
+    cancel: &Arc<AtomicBool>,
+    tx: &UnboundedSender<Event>,
+    out: &mut dyn FnMut(String) -> bool,
+) -> Round {
+    // Our own flag, so a guard stop isn't mistaken for the user cancelling.
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut req = engine.submit(
+        target.clone(),
+        messages.to_vec(),
+        images.to_vec(),
+        tools,
+        params.clone(),
+        stop.clone(),
+    );
+    let mut g = LoopGuard::new(think_budget);
+    let mut trip: Option<(Trip, bool)> = None;
+    while let Some(ev) = req.events.blocking_recv() {
+        if cancel.load(Ordering::Relaxed) {
+            stop.store(true, Ordering::Relaxed);
+        }
+        match ev {
+            Event::Token(t) => {
+                if trip.is_some() {
+                    continue;
+                }
+                let tr = g.push(&t);
+                if !out(t) {
+                    cancel.store(true, Ordering::Relaxed);
+                    stop.store(true, Ordering::Relaxed);
+                }
+                if let Some(tr) = tr {
+                    tracing::info!(reason = tr.describe(), "loop guard stopped the generation");
+                    stop.store(true, Ordering::Relaxed);
+                    if g.in_think() {
+                        // Close the reasoning so clients don't show the retry as thinking.
+                        out("</think>".into());
+                    }
+                    trip = Some((tr, g.saw_think));
+                }
+            }
+            Event::Done(s) => {
+                return match trip {
+                    Some((tr, saw)) if !cancel.load(Ordering::Relaxed) => {
+                        Round::Tripped(s, tr, saw)
+                    }
+                    _ => Round::Done(s),
+                };
+            }
+            Event::Error(e) => {
+                let _ = tx.send(Event::Error(e));
+                return Round::Failed;
+            }
+            other => {
+                let _ = tx.send(other);
+            }
+        }
+    }
+    let _ = tx.send(Event::Error("the engine stopped unexpectedly".into()));
+    Round::Failed
+}
+
+/// Tell the user, and ask the model once more for a direct answer.
+fn retry_after_trip(
+    messages: &mut [ChatMessage],
+    trip: Trip,
+    saw_think: bool,
+    tx: &UnboundedSender<Event>,
+) {
+    let _ = tx.send(Event::Status(format!(
+        "{}; asking for a direct answer",
+        trip.describe()
+    )));
+    let _ = tx.send(Event::Token("\n\n".into()));
+    if let Some(m) = messages.iter_mut().rev().find(|m| m.role == "user") {
+        m.content.push_str(guard::retry_nudge(saw_think));
+    }
+}
+
+/// Summarize `job.older` (extending a cached summary when there is one), in chunks that fit
+/// the prompt window. Each step is cached. `None` if the model failed or was cancelled.
+fn summarize(
+    engine: &Engine,
+    target: &Target,
+    params: &GenParams,
+    job: &CompactJob,
+    tx: &UnboundedSender<Event>,
+    cancel: &Arc<AtomicBool>,
+) -> Option<String> {
+    let (start, mut summary) = match &job.plan.cached {
+        Some((n, s)) => (*n, Some(s.clone())),
+        None => (0, None),
+    };
+    if start >= job.older.len() {
+        return summary;
+    }
+    let hashes = compact::prefix_hashes(&job.older);
+    let rest = &job.older[start..];
+    let parts = compact::chunks(rest, job.budget);
+    let n = parts.len();
+    for (i, r) in parts.into_iter().enumerate() {
+        let _ = tx.send(Event::Status(if n > 1 {
+            format!(
+                "Context full: summarizing earlier conversation ({}/{n})…",
+                i + 1
+            )
+        } else {
+            "Context full: summarizing earlier conversation…".into()
+        }));
+        let turns: Vec<ChatMessage> = rest[r.clone()]
+            .iter()
+            .map(|m| compact::fit_message(m, job.budget))
+            .collect();
+        let ask = compact::summary_request(summary.as_deref(), &turns);
+        let p = GenParams {
+            // Reasoning models think first: leave room for that on top of the summary.
+            max_new_tokens: (compact::SUMMARY_TOKENS * 2) as u32,
+            temperature: 0.2,
+            ..params.clone()
+        };
+        let mut req = engine.submit(target.clone(), ask, Vec::new(), None, p, cancel.clone());
+        let mut text = String::new();
+        let mut done = false;
+        while let Some(ev) = req.events.blocking_recv() {
+            match ev {
+                Event::Token(t) => text.push_str(&t),
+                Event::Done(s) => {
+                    done = s.finish_reason != "cancelled";
+                    break;
+                }
+                Event::Error(e) => {
+                    tracing::warn!("summary failed: {e}");
+                    return None;
+                }
+                Event::Status(s) => {
+                    let _ = tx.send(Event::Status(s));
+                }
+                _ => {}
+            }
+        }
+        let s = agent_strip_think(&text);
+        if !done || s.is_empty() || cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        // Keep it within its prompt allowance.
+        let s = truncate(&s, compact::SUMMARY_TOKENS * 3);
+        job.compactor.put(hashes[start + r.end], s.clone());
+        summary = Some(s);
+    }
+    summary
+}
+
+fn agent_strip_think(s: &str) -> String {
+    ::agent::prompt::strip_think(s)
+}
+
 fn run(
     engine: &Engine,
     kit: &Toolkit,
@@ -177,11 +358,64 @@ fn run(
         params,
         mode,
         prompt_budget,
+        compact,
+        think_budget,
     } = turn;
+    if let Some(job) = compact {
+        match summarize(engine, &target, &params, &job, tx, cancel) {
+            Some(summary) => compact::insert_summary(&mut messages, &summary),
+            None if cancel.load(Ordering::Relaxed) => {
+                let _ = tx.send(Event::Done(Totals::default().stats("cancelled")));
+                return;
+            }
+            None => {
+                let _ = tx.send(Event::Status(format!(
+                    "could not summarize; {} older messages left out",
+                    job.older.len()
+                )));
+            }
+        }
+    }
     let (ctx, client_tools): (Option<Ctx>, Option<Arc<Value>>) = match mode {
         ToolMode::Builtin(scope) => (Some(kit.ctx(scope)), None),
         ToolMode::Client(v) => (None, Some(v)),
-        ToolMode::Off => unreachable!(),
+        ToolMode::Off => {
+            // Plain generation: pass the reply through, watching for loops.
+            let mut totals = Totals::default();
+            let mut retried = false;
+            loop {
+                let mut out = |t: String| tx.send(Event::Token(t)).is_ok();
+                let r = generate_guarded(
+                    engine,
+                    &target,
+                    &messages,
+                    &images,
+                    None,
+                    &params,
+                    think_budget,
+                    cancel,
+                    tx,
+                    &mut out,
+                );
+                match r {
+                    Round::Done(s) => {
+                        totals.add(&s);
+                        let _ = tx.send(Event::Done(totals.stats(&s.finish_reason)));
+                        return;
+                    }
+                    Round::Failed => return,
+                    Round::Tripped(s, trip, saw_think) => {
+                        totals.add(&s);
+                        if retried || cancel.load(Ordering::Relaxed) {
+                            let _ = tx.send(Event::Done(totals.stats("stop")));
+                            return;
+                        }
+                        retried = true;
+                        retry_after_trip(&mut messages, trip, saw_think, tx);
+                    }
+                }
+            }
+        }
     };
     let max_rounds = kit.policy.max_rounds;
     let mut active: Vec<&'static Tool> = Vec::new();
@@ -196,6 +430,8 @@ fn run(
     let mut totals = Totals::default();
     let mut shown_text = false;
     let mut call_seq = 0usize;
+    // The loop guard retries once per turn.
+    let mut retried = false;
     let started = Instant::now();
 
     for round in 0..=max_rounds {
@@ -204,49 +440,48 @@ fn run(
             None if round < max_rounds => Some(Arc::new(definitions(&active))),
             None => None, // last round: answer with what you have
         };
-        let mut req = engine.submit(
-            target.clone(),
-            messages.clone(),
-            images.clone(),
-            tools_json,
-            params.clone(),
-            cancel.clone(),
-        );
-        let mut filter = StreamFilter::new();
-        let mut raw = String::new();
-        let mut stats = None;
+        let mut filter;
+        let mut raw;
         let mut sep_pending = round > 0 && shown_text;
-        while let Some(ev) = req.events.blocking_recv() {
-            match ev {
-                Event::Token(t) => {
-                    raw.push_str(&t);
-                    let visible = filter.push(&t);
-                    if !visible.is_empty() {
-                        if std::mem::take(&mut sep_pending) {
-                            let _ = tx.send(Event::Token("\n\n".into()));
-                        }
-                        shown_text = true;
-                        if tx.send(Event::Token(visible)).is_err() {
-                            cancel.store(true, Ordering::Relaxed);
-                        }
+        let stats = loop {
+            filter = StreamFilter::new();
+            raw = String::new();
+            let mut out = |t: String| {
+                raw.push_str(&t);
+                let visible = filter.push(&t);
+                if visible.is_empty() {
+                    return true;
+                }
+                if std::mem::take(&mut sep_pending) {
+                    let _ = tx.send(Event::Token("\n\n".into()));
+                }
+                shown_text = true;
+                tx.send(Event::Token(visible)).is_ok()
+            };
+            match generate_guarded(
+                engine,
+                &target,
+                &messages,
+                &images,
+                tools_json.clone(),
+                &params,
+                think_budget,
+                cancel,
+                tx,
+                &mut out,
+            ) {
+                Round::Done(s) => break s,
+                Round::Failed => return,
+                Round::Tripped(s, trip, saw_think) => {
+                    totals.add(&s);
+                    if retried || cancel.load(Ordering::Relaxed) {
+                        let _ = tx.send(Event::Done(totals.stats("stop")));
+                        return;
                     }
-                }
-                Event::Done(s) => {
-                    stats = Some(s);
-                    break;
-                }
-                Event::Error(e) => {
-                    let _ = tx.send(Event::Error(e));
-                    return;
-                }
-                other => {
-                    let _ = tx.send(other);
+                    retried = true;
+                    retry_after_trip(&mut messages, trip, saw_think, tx);
                 }
             }
-        }
-        let Some(stats) = stats else {
-            let _ = tx.send(Event::Error("the engine stopped unexpectedly".into()));
-            return;
         };
         totals.add(&stats);
         if stats.finish_reason == "cancelled" || cancel.load(Ordering::Relaxed) {

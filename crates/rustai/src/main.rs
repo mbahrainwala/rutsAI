@@ -462,7 +462,7 @@ fn main() -> Result<()> {
             let app = App::start(paths, config)?;
             let model = app.model(model.as_deref())?;
             let persona = persona.unwrap_or_else(|| app.config.default_persona.clone());
-            let system = app.store.persona(&persona)?.map(|p| p.system_prompt);
+            let system = app.persona_prompt(&persona)?;
             let history = vec![ChatMessage::new("user", prompt.join(" "))];
             let images = image
                 .iter()

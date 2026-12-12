@@ -206,6 +206,12 @@ pub struct GenerationDefaults {
     pub top_p: f32,
     pub top_k: u32,
     pub repetition_penalty: f32,
+    /// When a conversation outgrows the prompt window, summarize its oldest turns with the
+    /// model instead of dropping them.
+    pub auto_compact: bool,
+    /// Reasoning (`<think>`) longer than this many tokens is stopped and the model asked for a
+    /// direct answer; 0 = no limit. Repeating output is stopped either way.
+    pub max_think_tokens: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,6 +267,8 @@ impl Default for GenerationDefaults {
             top_p: 0.9,
             top_k: 40,
             repetition_penalty: 1.05,
+            auto_compact: true,
+            max_think_tokens: 2048,
         }
     }
 }

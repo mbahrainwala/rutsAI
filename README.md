@@ -1183,6 +1183,8 @@ temperature = 0.7           # 0 = greedy / deterministic
 top_p = 0.9
 top_k = 40
 repetition_penalty = 1.05
+auto_compact = true         # summarize the oldest turns when a conversation outgrows the prompt window (false: drop them)
+max_think_tokens = 2048     # stop reasoning that runs longer and ask for a direct answer (0 = no limit); repeating output is always stopped
 
 [server]
 host = "127.0.0.1"          # "0.0.0.0" to accept connections from other machines

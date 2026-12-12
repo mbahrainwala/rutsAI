@@ -15,7 +15,8 @@ use crate::engine::{
 };
 use crate::models::{self, ModelEntry, Registry};
 use crate::paths::Paths;
-use crate::tools::agent::{self, ToolMode, Turn};
+use crate::chat::compact::{self, Compactor};
+use crate::tools::agent::{self, CompactJob, ToolMode, Turn};
 use crate::tools::{Policy, Scope, Toolkit};
 
 #[derive(Clone)]
@@ -34,11 +35,19 @@ pub struct App {
     pub devices: DeviceMap,
     /// Built-in tools (policy, HTTP client).
     pub tools: Arc<Toolkit>,
+    /// Summaries of old conversation turns (automatic context compaction).
+    pub compactor: Arc<Compactor>,
     /// The OpenVINO API and pipeline options, for one-off work outside the engine thread
     /// (benchmarking draft models).
     api: Arc<openvino_genai_sys::Api>,
     opts: EngineOptions,
 }
+
+/// Added to every persona's system prompt.
+pub const PERSONA_RULES: &str = "If the request is unclear or ambiguous, you are missing information \
+you need, or you are stuck, ask the user a short clarifying question instead of guessing. \
+Think only as much as the question needs: answer simple or obvious questions directly, without \
+long reasoning, and never repeat the same reasoning or text.";
 
 /// Prompt-window headroom kept free below MAX_PROMPT_LEN for estimation error.
 const PROMPT_SAFETY_MARGIN: usize = 64;
@@ -73,6 +82,7 @@ impl App {
         ));
         Ok(Self {
             tools,
+            compactor: Arc::new(Compactor::new()),
             paths,
             default_model: Arc::new(RwLock::new(config.default_model.clone())),
             config: Arc::new(config),
@@ -480,12 +490,53 @@ impl App {
             ToolMode::Builtin(_) => Some(with_tool_hint(system)),
             _ => system.map(str::to_string),
         };
-        let (messages, dropped) = session::build_prompt(
-            system.as_deref(),
-            history,
-            budget.saturating_sub(reserve).max(budget / 3),
-            models::supports_system_role(&model.path),
-        )?;
+        let hist_budget = budget.saturating_sub(reserve).max(budget / 3);
+        let system_role = models::supports_system_role(&model.path);
+        let (mut messages, mut dropped) =
+            session::build_prompt(system.as_deref(), history, hist_budget, system_role)?;
+        // Too long: summarize the oldest turns instead of dropping them.
+        let mut compact_job = None;
+        if dropped > 0 && self.config.generation.auto_compact {
+            let sys_text = system.clone().or_else(|| {
+                history
+                    .iter()
+                    .find(|m| m.role == "system")
+                    .map(|m| m.content.clone())
+            });
+            let sys_cost = sys_text
+                .as_ref()
+                .map(|s| session::estimate_tokens(&ChatMessage::new("system", s.as_str())))
+                .unwrap_or(0);
+            let turns: Vec<ChatMessage> = history
+                .iter()
+                .filter(|m| m.role != "system")
+                .cloned()
+                .collect();
+            if let Some(plan) = self
+                .compactor
+                .plan(&turns, hist_budget.saturating_sub(sys_cost))
+            {
+                let mut tail: Vec<ChatMessage> = sys_text
+                    .iter()
+                    .map(|s| ChatMessage::new("system", s.as_str()))
+                    .collect();
+                tail.extend_from_slice(&turns[plan.split..]);
+                let (m, d) = session::build_prompt(
+                    sys_text.as_deref(),
+                    &tail,
+                    hist_budget.saturating_sub(compact::SUMMARY_TOKENS + 50),
+                    system_role,
+                )?;
+                messages = m;
+                dropped = d;
+                compact_job = Some(CompactJob {
+                    older: turns[..plan.split].to_vec(),
+                    plan,
+                    compactor: self.compactor.clone(),
+                    budget,
+                });
+            }
+        }
         let gguf = model.format == models::registry::ModelFormat::Gguf;
         let llama = if gguf {
             Some(self.llama_job(model)?)
@@ -504,6 +555,11 @@ impl App {
             draft: if gguf { None } else { self.draft_target(model) },
             llama,
         };
+        // Leave at least a quarter of the reply for the answer itself.
+        let think_budget = match self.config.generation.max_think_tokens as usize {
+            0 => 0,
+            n => n.min(params.max_new_tokens as usize * 3 / 4).max(64),
+        };
         let turn = Turn {
             target,
             messages,
@@ -511,6 +567,8 @@ impl App {
             params,
             mode: tools,
             prompt_budget: budget,
+            compact: compact_job,
+            think_budget,
         };
         Ok((agent::start(&self.engine, &self.tools, turn), dropped))
     }
@@ -528,6 +586,19 @@ impl App {
         models::set_device(&self.paths, &entry.id, device, force)
     }
 
+    /// A persona's system prompt with the rules every persona follows (see [`PERSONA_RULES`]).
+    /// `None` if there is no such persona.
+    pub fn persona_prompt(&self, name: &str) -> Result<Option<String>> {
+        Ok(self.store.persona(name)?.map(|p| {
+            let base = p.system_prompt.trim();
+            if base.is_empty() {
+                PERSONA_RULES.to_string()
+            } else {
+                format!("{base}\n\n{PERSONA_RULES}")
+            }
+        }))
+    }
+
     /// Store `user_text` (unless regenerating) and start the assistant's reply for a conversation.
     /// `scope` says which of this machine's files the request's tools may use (None: no tools).
     pub fn conversation_turn(
@@ -543,7 +614,7 @@ impl App {
             self.store.pop_assistant(&conv.id)?;
         }
         let model = self.model(Some(&conv.model))?;
-        let system = self.store.persona(&conv.persona)?.map(|p| p.system_prompt);
+        let system = self.persona_prompt(&conv.persona)?;
         let history: Vec<ChatMessage> = self
             .store
             .messages(&conv.id)?

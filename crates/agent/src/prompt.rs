@@ -30,7 +30,9 @@ pub fn system_prompt(workspace: &Path) -> String {
          Rules: paths are relative to the workspace and must stay inside it. Match the project's existing style. \
          Don't make unrelated changes. Don't run destructive commands (deleting files, git reset/push, \
          installing software) unless the user asked. If a tool fails, read the error and adjust; if you are \
-         stuck or the request is unclear, ask the user. Keep replies brief.",
+         stuck, unsure or the request is unclear, ask the user a short question instead of guessing. \
+         Think only as much as the step needs: don't deliberate over obvious steps and never repeat the \
+         same reasoning. Keep replies brief.",
         ws = workspace.display()
     );
     if let Some((name, text)) = project_instructions(workspace) {
