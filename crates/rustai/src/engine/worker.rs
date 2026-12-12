@@ -309,7 +309,6 @@ fn load_llama<'a>(
     }
     let mut plain = job.target.clone();
     plain.draft = None;
-    plain.extra_backend = None;
     Ok(Pipeline::from_llama(api, LlamaServer::start(&plain)?))
 }
 

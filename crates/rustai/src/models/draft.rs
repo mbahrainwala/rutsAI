@@ -187,6 +187,21 @@ pub fn gguf_draft_skip_note(id: &str) -> String {
     )
 }
 
+/// Whether `entry` is a GGUF model that runs on the discrete GPU. Such models get no draft: on
+/// an RTX 5060 Laptop GPU, Qwen3-4B ran at 98 tok/s alone and at 50 (draft on the GPU), 32 (CPU)
+/// or 16 (iGPU) with a Qwen3-0.6B draft. A draft only helps a GGUF model that runs on the CPU,
+/// from the dGPU.
+pub fn gguf_on_gpu(entry: &registry::ModelEntry) -> bool {
+    entry.format == registry::ModelFormat::Gguf && entry.device == crate::device::Device::Dgpu
+}
+
+/// Why the GGUF model `id`, which runs on the dGPU, has no draft, for messages.
+pub fn gguf_on_gpu_note(id: &str) -> String {
+    format!(
+        "{id} runs on the GPU, which is faster without a draft, so it runs without speculative decoding"
+    )
+}
+
 /// Whether `cfg` is the sidecar config of a GGUF model (written by `gguf::write_sidecars`).
 fn is_gguf(cfg: &Value) -> bool {
     cfg["gguf"].as_bool() == Some(true)
@@ -242,6 +257,10 @@ pub fn ensure_draft(
         } else if sc.enabled && entry.kind == ModelKind::Vlm && !is_gguf(&cfg) {
             p.say("  Speculative decoding is available for vision-language models only through a built-in MTP head, which this export lacks.");
         }
+        return Ok(None);
+    }
+    if gguf_on_gpu(&entry) {
+        p.say(&format!("  {}.", gguf_on_gpu_note(&entry.id)));
         return Ok(None);
     }
     let b = model_params(&cfg, &entry.repo).unwrap_or(0.0) / 1e9;
@@ -421,6 +440,7 @@ pub fn missing_drafts(paths: &Paths, sc: &SpeculativeConfig) -> Vec<String> {
             None => !m.draft_searched,
             Some(_) => !usable_draft(&reg, m),
         })
+        .filter(|m| !gguf_on_gpu(m))
         .filter(|m| wants_draft(sc, m.kind, &local_config(m), &m.repo, Some(&m.path)))
         .map(|m| m.id.clone())
         .collect()

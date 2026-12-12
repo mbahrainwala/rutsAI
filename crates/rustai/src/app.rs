@@ -169,12 +169,11 @@ impl App {
             .map_or(0, |m| m.len());
         let weights_need = models::gguf_gpu_bytes(model.size_bytes.saturating_sub(mmproj_bytes));
         let all_layers = gpu.is_some() && weights_need <= r.device.total_bytes;
-        let mut mmproj_on_gpu = all_layers
+        let mmproj_on_gpu = all_layers
             && weights_need + mmproj_bytes + mmproj_bytes / 10 + 1_000_000_000 <= r.device.total_bytes;
         let mut notes = Vec::new();
         let mut draft = None;
         let mut draft_label = None;
-        let mut extra_backend = None;
         let sc = &self.config.speculative;
         let reg = Registry::load(&self.paths)?;
         if let Some(d) = model.draft.as_deref().filter(|_| sc.enabled).and_then(|d| reg.get(d)) {
@@ -185,63 +184,41 @@ impl App {
                     "Draft {} is not a GGUF model, so it can't pair with {} (run `rustai draft {}`)",
                     d.id, model.id, model.id
                 ));
+            } else if gpu.is_some() {
+                // A model on the dGPU already generates fast; a draft only slows it down.
+                notes.push(models::draft::gguf_on_gpu_note(&model.id));
             } else {
+                // The main model runs on the CPU: the draft helps only on a discrete GPU.
                 let gb = |b: u64| b as f64 / 1e9;
                 // The draft's weights, its KV cache and compute buffers.
                 let draft_need = d.size_bytes + d.size_bytes / 10 + 700_000_000;
-                // VRAM the main model takes on the dGPU (with the projector, if it goes there).
-                let main_need = if gpu.is_some() { weights_need } else { 0 };
-                let projector = mmproj_bytes + mmproj_bytes / 10;
                 // Free memory when rustAI first saw the GPU (before it loaded anything), so
                 // what Windows and other apps hold counts against the draft.
                 let free = r.device.free_bytes;
-                // Tried in order: dGPU, iGPU, NPU, CPU (the configured order).
-                for label in sc.draft_device_order() {
-                    let place: std::result::Result<(Option<String>, String), String> = match label.as_str() {
-                        "dgpu" if main_need + draft_need > free => Err(format!(
-                            "not enough free memory on {} (~{:.1} GB needed{}, {:.1} GB free)",
-                            r.device.name,
-                            gb(main_need + draft_need),
-                            if main_need > 0 { " with the main model" } else { "" },
-                            gb(free)
-                        )),
-                        "dgpu" => {
-                            if mmproj_on_gpu && main_need + draft_need + projector > free {
-                                // The draft speeds up every reply; the projector only images.
-                                mmproj_on_gpu = false;
-                            }
-                            Ok((Some(r.device.id.clone()), r.device.name.clone()))
-                        }
-                        "igpu" | "gpu" => match crate::llama::igpu_for(&self.paths, &r, quiet) {
-                            Err(why) => Err(why),
-                            Ok((dev, _)) if draft_need > dev.free_bytes => Err(format!(
-                                "not enough free memory on {} (~{:.1} GB needed, {:.1} GB free)",
-                                dev.name,
-                                gb(draft_need),
-                                gb(dev.free_bytes)
-                            )),
-                            Ok((dev, extra)) => {
-                                extra_backend = extra;
-                                Ok((Some(dev.id.clone()), format!("{} (iGPU)", dev.name)))
-                            }
-                        },
-                        "npu" => Err("llama.cpp has no NPU backend".to_string()),
-                        "cpu" => Ok((None, "CPU".to_string())),
-                        other => Err(format!("unknown device '{other}' in speculative.draft_devices")),
-                    };
-                    match place {
-                        Ok((dev, name)) => {
-                            draft_label = Some(format!("draft {} on {name}", d.id));
-                            draft = Some(LlamaDraft {
-                                model: d.path.join(d.gguf.as_deref().unwrap_or_default()),
-                                gpu: dev,
-                                max_tokens: sc.num_assistant_tokens.max(1),
-                            });
-                            break;
-                        }
-                        Err(why) => {
-                            notes.push(format!("Draft on {}: skipped ({why})", label.to_uppercase()))
-                        }
+                let why_not = if !crate::llama::is_discrete(&r.device) {
+                    Some(format!("{} is not a discrete GPU", r.device.name))
+                } else if draft_need > free {
+                    Some(format!(
+                        "not enough free memory on {} (~{:.1} GB needed, {:.1} GB free)",
+                        r.device.name,
+                        gb(draft_need),
+                        gb(free)
+                    ))
+                } else {
+                    None
+                };
+                match why_not {
+                    Some(why) => notes.push(format!(
+                        "No draft for {}: a draft only helps a CPU model from a discrete GPU, and {why}",
+                        model.id
+                    )),
+                    None => {
+                        draft_label = Some(format!("draft {} on {}", d.id, r.device.name));
+                        draft = Some(LlamaDraft {
+                            model: d.path.join(d.gguf.as_deref().unwrap_or_default()),
+                            gpu: Some(r.device.id.clone()),
+                            max_tokens: sc.num_assistant_tokens.max(1),
+                        });
                     }
                 }
             }
@@ -258,7 +235,6 @@ impl App {
                 ctx: (window + self.config.generation.max_new_tokens as usize) as u32,
                 threads: self.config.cpu_igpu.cpu_threads(),
                 draft,
-                extra_backend,
                 log: self.paths.home.join("logs").join(format!("llama-{}.log", model.id)),
             },
             notes,

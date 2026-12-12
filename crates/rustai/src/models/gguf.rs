@@ -14,7 +14,7 @@ const PUBLISHERS: &[&str] = &["unsloth", "bartowski", "lmstudio-community", "ggm
 /// Quantizations in order of preference for main models (good quality at ~4.5 bits/weight) and
 /// for small drafts (higher precision keeps their predictions close to the main model's).
 const MAIN_QUANTS: &[&str] = &[
-    "Q4_K_M", "UD-Q4_K_XL", "Q4_K_XL", "Q4_K_S", "IQ4_XS", "IQ4_NL", "Q4_0", "Q5_K_M", "Q6_K",
+    "Q4_K_M", "UD-Q4_K_M", "UD-Q4_K_XL", "Q4_K_XL", "Q4_K_S", "IQ4_XS", "IQ4_NL", "Q4_0", "Q5_K_M", "Q6_K",
     "Q8_0", "F16", "BF16",
 ];
 const DRAFT_QUANTS: &[&str] = &[
@@ -348,6 +348,7 @@ mod tests {
         assert_eq!(base_name("Qwen/Qwen3-14B"), "Qwen3-14B");
         assert_eq!(quant_of("Qwen3-14B-Q4_K_M.gguf").as_deref(), Some("Q4_K_M"));
         assert_eq!(quant_of("Qwen3.5-9B-UD-Q4_K_XL.gguf").as_deref(), Some("UD-Q4_K_XL"));
+        assert_eq!(quant_of("Qwen3.8-27B-UD-Q4_K_M.gguf").as_deref(), Some("UD-Q4_K_M"));
         assert_eq!(quant_of("x-IQ4_XS-00001-of-00002.gguf").as_deref(), Some("IQ4_XS"));
         assert_eq!(quant_of("Qwen3-0.6B-Q8_0.gguf").as_deref(), Some("Q8_0"));
     }

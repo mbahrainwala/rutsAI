@@ -189,26 +189,8 @@ pub struct LlamaDevice {
 
 /// Devices `llama-server` can offload to (`--list-devices`).
 pub fn list_devices(exe: &Path) -> Result<Vec<LlamaDevice>> {
-    list_devices_with(exe, None)
-}
-
-/// Environment variable through which ggml loads one more backend library next to the ones in
-/// llama-server's folder (e.g. `ggml-vulkan.dll` into the CUDA build, for the Intel iGPU).
-pub const EXTRA_BACKEND_ENV: &str = "GGML_BACKEND_PATH";
-
-/// Like [`list_devices`], with an extra backend library loaded (see [`EXTRA_BACKEND_ENV`]).
-pub fn list_devices_with(exe: &Path, extra_backend: Option<&Path>) -> Result<Vec<LlamaDevice>> {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("--list-devices");
-    if let Some(dll) = extra_backend {
-        cmd.env(EXTRA_BACKEND_ENV, dll);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let out = cmd
+    let out = std::process::Command::new(exe)
+        .arg("--list-devices")
         .output()
         .with_context(|| format!("running {}", exe.display()))?;
     let text = format!(
@@ -316,71 +298,18 @@ pub fn plan(paths: &Paths, cfg: &crate::config::GpuConfig, p: Progress) -> Optio
     resolve(paths, backend, cfg.llama_server.as_deref().map(Path::new), p)
 }
 
-/// The Vulkan backend library of the pinned build (installing that build if needed), which lets
-/// a CUDA or ROCm llama-server also use the Intel iGPU. `None` (with the reason through `p`)
-/// when it can't be installed.
-pub fn vulkan_backend(paths: &Paths, p: Progress) -> Option<PathBuf> {
-    let name = if cfg!(windows) { "ggml-vulkan.dll" } else { "libggml-vulkan.so" };
-    match ensure_server(paths, Backend::Vulkan, p) {
-        Ok(exe) => {
-            let dll = exe.parent()?.join(name);
-            dll.exists().then_some(dll)
-        }
-        Err(e) => {
-            p.say(&format!("! llama.cpp Vulkan backend unavailable: {e:#}"));
-            None
-        }
-    }
+/// Whether llama.cpp's device `d` is a discrete GPU: named like one Windows reports as not
+/// integrated (an Intel iGPU driven through Vulkan is not).
+pub fn is_discrete(d: &LlamaDevice) -> bool {
+    is_discrete_among(d, gpu::detect())
 }
 
-/// The iGPU as `r`'s llama-server can use it: the device, and the extra backend library to load
-/// for it (`None` when `r` is the Vulkan build itself). Installs the Vulkan build the first time
-/// a CUDA/ROCm machine needs it. Cached per process. `Err` says why there is none.
-pub fn igpu_for(paths: &Paths, r: &Resolved, p: Progress) -> Result<(LlamaDevice, Option<PathBuf>), String> {
-    type Found = Result<(LlamaDevice, Option<PathBuf>), String>;
-    static CACHE: Mutex<Option<(PathBuf, Found)>> = Mutex::new(None);
-    if let Some((exe, found)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-        && *exe == r.exe
-    {
-        return found.clone();
-    }
-    let found: Found = (|| {
-        if !gpu::detect().iter().any(|g| g.integrated) {
-            return Err("no integrated GPU found".to_string());
-        }
-        let extra = match r.backend {
-            Backend::Vulkan => None,
-            _ => Some(vulkan_backend(paths, p).ok_or("llama.cpp's Vulkan backend (needed for the iGPU) could not be installed")?),
-        };
-        let devices = list_devices_with(&r.exe, extra.as_deref()).map_err(|e| format!("{e:#}"))?;
-        let dev = igpu_device(&devices).ok_or("llama.cpp sees no integrated GPU through Vulkan")?;
-        Ok((dev, extra))
-    })();
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((r.exe.clone(), found.clone()));
-    found
-}
-
-/// The integrated GPU among llama.cpp's devices: a Vulkan device named like an integrated GPU
-/// Windows reports (or, failing that, an Intel one).
-pub fn igpu_device(devices: &[LlamaDevice]) -> Option<LlamaDevice> {
-    igpu_among(devices, gpu::detect())
-}
-
-fn igpu_among(devices: &[LlamaDevice], gpus: &[gpu::Gpu]) -> Option<LlamaDevice> {
-    let same = |a: &str, b: &str| {
-        let (a, b) = (a.to_lowercase(), b.to_lowercase());
-        a.contains(&b) || b.contains(&a)
-    };
-    let vulkan = || devices.iter().filter(|d| d.id.starts_with("Vulkan"));
-    vulkan()
-        .find(|d| gpus.iter().any(|g| g.integrated && same(&d.name, &g.name)))
-        .or_else(|| {
-            vulkan().find(|d| {
-                d.name.to_lowercase().contains("intel")
-                    && !gpus.iter().any(|g| !g.integrated && same(&d.name, &g.name))
-            })
-        })
-        .cloned()
+fn is_discrete_among(d: &LlamaDevice, gpus: &[gpu::Gpu]) -> bool {
+    let name = d.name.to_lowercase();
+    gpus.iter().any(|g| {
+        let g_name = g.name.to_lowercase();
+        !g.integrated && (name.contains(&g_name) || g_name.contains(&name))
+    })
 }
 
 /// The GPU to offload to: the one named like the PC's main discrete GPU, else the one with
@@ -418,10 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn finds_igpu_next_to_cuda() {
-        // The CUDA build with ggml-vulkan.dll added, on an RTX 5060 laptop with an Intel iGPU.
+    fn tells_discrete_from_integrated() {
+        // An RTX 5060 laptop with an Intel iGPU, as llama.cpp's CUDA and Vulkan builds list them.
         let text = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 5060 Laptop GPU (8123 MiB, 7043 MiB free)\n  \
-                    Vulkan0: NVIDIA GeForce RTX 5060 Laptop GPU (7899 MiB, 7043 MiB free)\n  \
                     Vulkan1: Intel(R) Graphics (16094 MiB, 15326 MiB free)\n";
         let d = parse_devices(text);
         let gpu = |name: &str, integrated| gpu::Gpu {
@@ -431,10 +359,9 @@ mod tests {
             integrated,
         };
         let gpus = [gpu("NVIDIA GeForce RTX 5060 Laptop GPU", false), gpu("Intel(R) Graphics", true)];
-        assert_eq!(igpu_among(&d, &gpus).unwrap().id, "Vulkan1");
-        // Without Windows' list, the Intel Vulkan device is still found.
-        assert_eq!(igpu_among(&d, &[]).unwrap().id, "Vulkan1");
-        // No Vulkan devices: no iGPU.
-        assert!(igpu_among(&d[..1], &gpus).is_none());
+        assert!(is_discrete_among(&d[0], &gpus));
+        assert!(!is_discrete_among(&d[1], &gpus));
+        // A GPU Windows didn't report is not assumed to be discrete.
+        assert!(!is_discrete_among(&d[0], &[]));
     }
 }

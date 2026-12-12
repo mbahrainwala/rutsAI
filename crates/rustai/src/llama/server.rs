@@ -34,9 +34,6 @@ pub struct LlamaTarget {
     pub ctx: u32,
     pub threads: u32,
     pub draft: Option<LlamaDraft>,
-    /// One more ggml backend library to load, e.g. `ggml-vulkan.dll` so a CUDA build can put
-    /// the draft on the Intel iGPU.
-    pub extra_backend: Option<PathBuf>,
     /// Server output goes here (for diagnosing load failures).
     pub log: PathBuf,
 }
@@ -90,9 +87,6 @@ impl LlamaServer {
                 Some(dev) => cmd.args(["--device-draft", dev, "-ngld", "all"]),
                 None => cmd.args(["--device-draft", "none", "-ngld", "0"]),
             };
-        }
-        if let Some(dll) = &t.extra_backend {
-            cmd.env(super::EXTRA_BACKEND_ENV, dll);
         }
         if let Some(parent) = t.log.parent() {
             std::fs::create_dir_all(parent)?;

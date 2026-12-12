@@ -523,18 +523,27 @@ port:
 - **Log:** the server's output goes to `<data>\logs\llama-<model>.log`.
 - **Unloading:** switching models, or unloading one, stops the server.
 
-**Speculative decoding** works the same way: a GGUF model of 9B+ gets a GGUF draft automatically
-(e.g. `Qwen/Qwen3-0.6B-GGUF` for Qwen3, `unsloth/Qwen3.5-0.8B-GGUF` for Qwen3.5). This includes
-vision GGUF models such as Qwen3.5. A draft is downloaded without its vision projector, because it
-only proposes text. Drafts are checked against the main model's architecture and vocabulary, and a
-candidate that doesn't match is removed again. At startup (`rustai chat`, `rustai serve`), a GGUF
-model with no usable draft gets one in the background: either it was never searched for, or its
-recorded draft is gone or isn't GGUF. The draft is used from the next load on. The draft runs:
-- **On the same GPU** when both models fit in its memory
-- **Otherwise on the CPU**
+**Speculative decoding** for GGUF models depends on where the main model runs:
 
-The iGPU and NPU are skipped, because a llama.cpp draft runs inside the main model's server. If the
-server won't start with the draft, the model loads without it.
+| Main model runs on | Draft |
+|---|---|
+| **The dGPU** (it fits) | **None.** The GPU is faster without one, so no draft is downloaded or used, and the load messages say why. |
+| **The CPU** | **On the discrete GPU**, if the draft (weights + 10% + 0.7 GB) fits in the VRAM that was free when rustAI first looked at the GPU. That free memory already excludes what Windows and other apps hold. Otherwise **none**: no iGPU, NPU or CPU fallback. |
+
+Measured on an RTX 5060 Laptop GPU: Qwen3-4B Q4_K_M ran at 98 tok/s alone on the GPU. With a
+Qwen3-0.6B Q8_0 draft it ran at 50 tok/s with the draft on the GPU, 32 on the CPU and 16 on the Intel
+iGPU, with 44–45% of draft tokens accepted. A model already on the GPU gains nothing from a draft.
+A model on the CPU is slow enough that a draft on the GPU can help.
+
+A GGUF model on the CPU (`--device cpu`, or a GGUF repo too big for the card) of 9B+ gets a GGUF draft
+automatically (e.g. `Qwen/Qwen3-0.6B-GGUF` for Qwen3). This includes vision GGUF models: the draft is
+downloaded without its vision projector, because it only proposes text. Drafts are checked against
+the main model's architecture and vocabulary, and a candidate that doesn't match is removed again.
+At startup (`rustai chat`, `rustai serve`), such a model with no usable draft gets one in the
+background, used from the next load on. Moving a GGUF model from the GPU to the CPU with
+`rustai device <model> cpu` makes it eligible. If the server won't start with the draft, the model
+loads without it. `rustai draft <model> --off` turns the draft off for one model, and
+`num_assistant_tokens` sets how many tokens the draft guesses ahead.
 
 **No draft for hybrid (recurrent) models** such as Qwen3.5, Mamba/SSM, RWKV or LFM2. rustAI spots them
 by their `<arch>.ssm.*` / `.wkv.*` / `.shortconv.*` GGUF keys. llama.cpp has to roll back their
