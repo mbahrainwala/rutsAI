@@ -206,7 +206,7 @@ async fn send(
                     ok,
                     output,
                 } => {
-                    json!({"type": "tool_result", "id": id, "name": name, "ok": ok, "output": crate::tools::truncate(&output, 2000)})
+                    json!({"type": "tool_result", "id": id, "name": name, "ok": ok, "output": crate::tools::truncate(&output, 16_000)})
                 }
                 Event::ClientToolCalls(_) => continue,
                 Event::Error(e) => json!({"type": "error", "text": e}),

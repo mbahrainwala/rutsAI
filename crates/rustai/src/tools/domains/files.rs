@@ -279,7 +279,7 @@ pub fn tools() -> Vec<Tool> {
                 opt(
                     "maxChars",
                     Ty::Int,
-                    "characters to return for text files (default 20000)",
+                    "characters to return for text files (default 16000; ask for more, up to 200000, when you need the whole of a large file)",
                 ),
             ],
             access: Access::ReadFiles,
@@ -307,9 +307,30 @@ pub fn tools() -> Vec<Tool> {
             run: read_files,
         },
         Tool {
+            name: "find_files",
+            group: "files",
+            description: "Find files by NAME in a folder and all its sub-folders (like find / glob), e.g. pom.xml, package.json, *.java, src/**/*.ts; returns their paths. Use search_files to look for text INSIDE files.",
+            keywords: "find locate file name named where is pom.xml package.json build.gradle cargo.toml glob path project folder sub folders",
+            params: vec![
+                req(
+                    "name",
+                    Ty::Str,
+                    "file name or glob, e.g. pom.xml, *.java, src/**/*.{ts,tsx}",
+                ),
+                opt("path", Ty::Str, "folder to search (default: the current folder)"),
+                opt(
+                    "maxResults",
+                    Ty::Int,
+                    "paths to return (default 200)",
+                ),
+            ],
+            access: Access::ReadFiles,
+            run: find_files,
+        },
+        Tool {
             name: "search_files",
             group: "files",
-            description: "Search the contents of files in a folder and all its sub-folders for text or a regex (like grep); returns matching lines with file names and line numbers. Text and code files only.",
+            description: "Search the CONTENTS of files in a folder and all its sub-folders for text or a regex (like grep); returns matching lines with file names and line numbers. Text and code files only. To find a file by its name (e.g. pom.xml) use find_files.",
             keywords: "search find grep text in files code where used defined occurrences project folder sub folders",
             params: vec![
                 req(
@@ -318,7 +339,11 @@ pub fn tools() -> Vec<Tool> {
                     "text to find (case-insensitive), or a regex when regex=true",
                 ),
                 opt("path", Ty::Str, "folder (default: the current folder)"),
-                opt("pattern", Ty::Str, "glob filter on file names, e.g. *.rs"),
+                opt(
+                    "pattern",
+                    Ty::Str,
+                    "only search files whose names match this glob, e.g. *.rs or pom.xml",
+                ),
                 opt(
                     "regex",
                     Ty::Bool,
@@ -372,7 +397,7 @@ fn walk(ctx: &Ctx, root: &Path, pat: Option<&str>, depth: usize) -> Vec<std::pat
                     stack.push((path, d + 1));
                 }
             } else if ft.is_file()
-                && pat.is_none_or(|p| glob(p, &name))
+                && pat.is_none_or(|p| path_glob(p, root, &path, &name))
                 && ctx.readable(&path.to_string_lossy()).is_ok()
             {
                 out.push(path);
@@ -381,6 +406,25 @@ fn walk(ctx: &Ctx, root: &Path, pat: Option<&str>, depth: usize) -> Vec<std::pat
     }
     out.sort();
     out
+}
+
+/// Whether a file matches a glob: a bare pattern (pom.xml, *.java) matches the file name in any
+/// folder; one with a slash (src/*.rs, src/**/*.ts) matches the path relative to `root`. A
+/// leading `**/` or `./` is ignored, and `**/` in the middle may also match no folders.
+fn path_glob(pat: &str, root: &Path, path: &Path, name: &str) -> bool {
+    let mut p = pat.trim().replace('\\', "/");
+    loop {
+        if let Some(rest) = p.strip_prefix("**/").or_else(|| p.strip_prefix("./")) {
+            p = rest.to_string();
+        } else {
+            break;
+        }
+    }
+    if !p.contains('/') {
+        return glob(&p, name);
+    }
+    let r = rel(root, path);
+    glob(&p, &r) || (p.contains("**/") && glob(&p.replace("**/", ""), &r))
 }
 
 /// Whether bytes look like a binary file (a NUL byte near the start).
@@ -440,7 +484,7 @@ fn read_file(ctx: &Ctx, a: &Args) -> Result<String> {
     }
     let max = match a.opt_i64("maxChars")? {
         Some(n) if n > 0 => n as usize,
-        _ => 20_000,
+        _ => 16_000,
     };
     let text = read_any(ctx, &path, max.min(200_000))?;
     Ok(format!(
@@ -501,6 +545,54 @@ fn read_files(ctx: &Ctx, a: &Args) -> Result<String> {
     Ok(out)
 }
 
+fn find_files(ctx: &Ctx, a: &Args) -> Result<String> {
+    let root = folder_arg(ctx, a)?;
+    let name = a
+        .opt_str("name")
+        .or_else(|| a.opt_str("pattern"))
+        .or_else(|| a.opt_str("query"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("give the file name or glob to find in 'name', e.g. pom.xml"))?;
+    let max = a.opt_i64("maxResults")?.unwrap_or(200).clamp(1, 2000) as usize;
+    let mut files = walk(ctx, &root, Some(&name), 12);
+    let mut note = String::new();
+    // A plain name with no exact match: fall back to names containing it ("pom" → pom.xml).
+    if files.is_empty() && !name.contains(['*', '?', '{', '/', '\\']) {
+        files = walk(ctx, &root, Some(&format!("*{name}*")), 12);
+        if !files.is_empty() {
+            note = format!("No file is named exactly '{name}'; names containing it:\n");
+        }
+    }
+    if files.is_empty() {
+        return Ok(format!(
+            "No files named '{name}' under {} (hidden folders and build output such as target, node_modules, build are skipped).",
+            root.display()
+        ));
+    }
+    let total = files.len();
+    let lines: Vec<String> = files
+        .iter()
+        .take(max)
+        .map(|f| {
+            let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+            format!("{}  ({})", rel(&root, f), size(len))
+        })
+        .collect();
+    let mut s = format!(
+        "{total} files matching '{name}' under {}:\n{note}{}",
+        root.display(),
+        lines.join("\n")
+    );
+    if total > max {
+        s.push_str(&format!(
+            "\n… {} more (narrow the pattern or raise maxResults)",
+            total - max
+        ));
+    }
+    Ok(s)
+}
+
 fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
     let root = folder_arg(ctx, a)?;
     let query = a.str("query")?;
@@ -552,11 +644,32 @@ fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
         in_files += found as usize;
     }
     if hits.is_empty() {
-        return Ok(format!(
-            "No matches for '{query}' in {} files under {}.",
+        let mut s = format!(
+            "No matches for '{query}' inside {} files under {}.",
             files.len(),
             root.display()
-        ));
+        );
+        // The model often means a file *name* ("pom.xml"): point it at those files.
+        let q = query.trim();
+        if !q.is_empty() && !q.contains(char::is_whitespace) {
+            let named: Vec<String> = files
+                .iter()
+                .filter(|f| {
+                    f.file_name()
+                        .map(|n| n.to_string_lossy().to_lowercase().contains(&q.to_lowercase()))
+                        .unwrap_or(false)
+                })
+                .take(20)
+                .map(|f| rel(&root, f))
+                .collect();
+            if !named.is_empty() {
+                s.push_str(&format!(
+                    "\nFiles whose NAME contains '{q}' (search_files looks inside files; use find_files to find files by name):\n{}",
+                    named.join("\n")
+                ));
+            }
+        }
+        return Ok(s);
     }
     let mut s = format!(
         "{} matching lines in {in_files} files under {}:\n{}",
@@ -923,6 +1036,30 @@ mod tests {
         )
         .unwrap();
         assert!(re.starts_with("1 matching"), "{re}");
+
+        w("pom.xml", "<project/>\n");
+        w("sub/mod/pom.xml", "<project/>\n");
+        let find = |n: &str| {
+            find_files(&ctx, &Args::of(serde_json::json!({ "path": rp, "name": n }))).unwrap()
+        };
+        let poms = find("pom.xml");
+        assert!(
+            poms.starts_with("2 files") && poms.contains("sub/mod/pom.xml"),
+            "{poms}"
+        );
+        assert!(find("**/pom.xml").starts_with("2 files"));
+        assert!(find("POM.XML").starts_with("2 files"), "case-insensitive");
+        assert!(find("src/**/*.c").starts_with("1 files"));
+        assert!(find("sub/*/pom.xml").starts_with("1 files"));
+        let partial = find("pom");
+        assert!(partial.contains("not") || partial.contains("containing"), "{partial}");
+        assert!(find("nothing.here").starts_with("No files"));
+        let by_name = search_files(
+            &ctx,
+            &Args::of(serde_json::json!({ "path": rp, "query": "pom.xml" })),
+        )
+        .unwrap();
+        assert!(by_name.contains("find_files") && by_name.contains("sub/mod/pom.xml"), "{by_name}");
         std::fs::remove_dir_all(root).ok();
     }
 

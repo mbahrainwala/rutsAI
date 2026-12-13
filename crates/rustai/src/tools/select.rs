@@ -225,6 +225,15 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
         r.push(("read_files", 4.0));
         r.push(("list_directory", 3.0));
         r.push(("search_files", 3.0));
+        r.push(("find_files", 3.0));
+    }
+    // "find the pom.xml", "where is package.json", "locate the Dockerfile": find it by name.
+    if ["find ", "locate", "where is", "where's", "which folder"]
+        .iter()
+        .any(|w| lower.contains(w))
+        && (names_file || names_text_file(&lower))
+    {
+        r.push(("find_files", 5.0));
     }
     if lower.contains("attached file") {
         r.push(("file_info", 1.0));

@@ -152,7 +152,7 @@ impl Default for ToolsConfig {
             enabled: true,
             max_tools: 6,
             max_rounds: 8,
-            max_result_chars: 6000,
+            max_result_chars: 16_000,
             network: true,
             allow_private_network: false,
             read_dirs: None,

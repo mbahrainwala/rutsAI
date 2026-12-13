@@ -567,9 +567,18 @@ fn run(
             // Fit the result into what's left of the prompt window.
             let used = estimate(&messages, &definitions(&active));
             let room_chars = prompt_budget.saturating_sub(used + 300) * 3;
+            // A tool call asking for more (read_file maxChars=40000) may go past the usual cap,
+            // as far as the window allows.
+            let asked = call
+                .function
+                .arguments
+                .get("maxChars")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
             let limit = kit
                 .policy
                 .max_result_chars
+                .max(asked.min(200_000))
                 .min(room_chars / calls.len().max(1))
                 .max(200);
             let output = truncate(&output, limit);
