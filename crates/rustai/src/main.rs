@@ -190,13 +190,14 @@ enum PersonaCmd {
 }
 
 fn main() -> Result<()> {
+    agent::term::print_copyright();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
         )
         .with_writer(std::io::stderr)
         .init();
-    let cli = Cli::parse();
+    let cli = parse_cli();
     let paths = Paths::resolve()?;
     let mut config = Config::load(&paths)?;
 
@@ -1010,6 +1011,35 @@ fn pick_model_size(
             _ => println!("  Enter a number from 1 to {}.", choices.len()),
         }
     }
+}
+
+/// Parse the command line; the top-level and `pull` help also list models that fit this PC.
+fn parse_cli() -> Cli {
+    use clap::{CommandFactory, FromArgMatches};
+    let args: Vec<String> = std::env::args().collect();
+    if !agent::recommend::wants_help(&args, &[]) {
+        return Cli::parse();
+    }
+    let text = machine_recommendations();
+    let cmd = Cli::command()
+        .arg_required_else_help(true)
+        .after_help(text.clone())
+        .mut_subcommand("pull", |s| s.after_help(text));
+    Cli::from_arg_matches(&cmd.get_matches()).unwrap_or_else(|e| e.exit())
+}
+
+/// The help section of models that fit this PC: its RAM, and its NVIDIA/AMD GPU when models run
+/// through llama.cpp.
+fn machine_recommendations() -> String {
+    let backend = Paths::resolve()
+        .and_then(|p| Config::load(&p))
+        .map(|c| c.gpu.wanted_backend())
+        .unwrap_or_else(|_| gpu::auto_backend(gpu::detect()));
+    let mut machine = agent::recommend::Machine::this_pc();
+    if !backend.is_llama() {
+        machine.gpu = None;
+    }
+    agent::recommend::help_text("rustai", "this PC", &machine)
 }
 
 /// `doctor`: GPUs and the backend that will run models.

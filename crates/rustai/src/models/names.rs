@@ -38,10 +38,7 @@ impl Choice {
     }
 }
 
-/// Bytes per parameter at the quantizations rustAI pulls: GGUF Q4_K_M (~4.9 bits/weight) and
-/// OpenVINO INT4 (group-wise, with some layers kept at 8 bits).
-const GGUF_Q4_BYTES_PER_PARAM: f64 = 0.62;
-const OV_INT4_BYTES_PER_PARAM: f64 = 0.58;
+use agent::recommend::{GGUF_Q4_BYTES_PER_PARAM, OV_INT4_BYTES_PER_PARAM, fits_ram};
 
 /// Whether `arg` names a model rather than a `publisher/repo`.
 pub fn is_bare_name(arg: &str) -> bool {
@@ -82,7 +79,7 @@ pub fn choices(
         let on_gpu = gpu.is_some() && gguf_gpu_bytes(gguf) <= gpu_bytes;
         let choice = if on_gpu && device.is_none_or(|d| d == Device::Dgpu) {
             Choice { repo: repo.clone(), params_b: b, pull: repo, device: Device::Dgpu, est_bytes: gguf }
-        } else if device.is_none_or(|d| d != Device::Dgpu) && (ram == 0 || ov <= ram * 6 / 10) {
+        } else if device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram) {
             // CPU: OpenVINO's own INT4 export when there is one (no local conversion needed).
             let pull = hub::openvino_alternatives(&repo)
                 .into_iter()

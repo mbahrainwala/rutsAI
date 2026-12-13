@@ -49,14 +49,12 @@ pub struct PullOptions {
 
 /// Memory a GGUF model needs on the GPU: weights plus room for the KV cache and buffers.
 pub fn gguf_gpu_bytes(weights: u64) -> u64 {
-    weights + weights / 10 + 1_000_000_000
+    agent::recommend::gguf_gpu_bytes(weights)
 }
 
 /// Total physical memory in bytes.
 pub fn total_ram() -> u64 {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    sys.total_memory()
+    agent::hw::total_ram()
 }
 
 /// Practical ceiling for the NPU (NPU 3720: ~8B parameters at INT4).

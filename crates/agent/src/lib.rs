@@ -12,8 +12,10 @@
 //! * [`Agent`] owns the conversation, the tool loop and context compaction.
 //! * [`term`] is the terminal front-end both binaries use.
 
+pub mod hw;
 pub mod input;
 pub mod prompt;
+pub mod recommend;
 pub mod term;
 pub mod tools;
 

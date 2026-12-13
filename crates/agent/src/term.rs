@@ -388,3 +388,20 @@ pub fn repl<B: Backend>(agent: &mut Agent<B>, ui: &mut TerminalUi) -> Result<()>
         }
     }
 }
+
+/// The copyright line both programs print at start, in orange on a terminal (plain when stderr
+/// is redirected or `NO_COLOR` is set). It goes to stderr so piped output stays clean.
+pub fn print_copyright() {
+    use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
+    use std::io::IsTerminal;
+    const NOTICE: &str = "2026 © Mustafa Behrainwala";
+    let mut err = std::io::stderr();
+    if !err.is_terminal() || std::env::var_os("NO_COLOR").is_some() {
+        eprintln!("{NOTICE}");
+        return;
+    }
+    let orange = Color::Rgb { r: 255, g: 135, b: 0 };
+    if crossterm::execute!(err, SetForegroundColor(orange), Print(NOTICE), ResetColor, Print("\n")).is_err() {
+        eprintln!("{NOTICE}");
+    }
+}

@@ -175,10 +175,31 @@ enum PersonaCmd {
     Rm { name: String },
 }
 
+/// Parse the command line; the top-level and `pull` help also list models that fit this PC.
+fn parse_cli() -> Cli {
+    use clap::{CommandFactory, FromArgMatches};
+    let args: Vec<String> = std::env::args().collect();
+    if !agent::recommend::wants_help(&args, &["-s", "--server", "--api-key"]) {
+        return Cli::parse();
+    }
+    let text = machine_recommendations();
+    let cmd = Cli::command()
+        .arg_required_else_help(true)
+        .after_help(text.clone())
+        .mut_subcommand("pull", |s| s.after_help(text));
+    Cli::from_arg_matches(&cmd.get_matches()).unwrap_or_else(|e| e.exit())
+}
+
+/// The help section of models that fit this PC: its RAM and NVIDIA/AMD GPU.
+fn machine_recommendations() -> String {
+    agent::recommend::help_text("rai", "this PC", &agent::recommend::Machine::this_pc())
+}
+
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static STREAMING: AtomicBool = AtomicBool::new(false);
 
 fn main() {
+    agent::term::print_copyright();
     if let Err(e) = run() {
         eprintln!("\x1b[31merror:\x1b[0m {e:#}");
         std::process::exit(1);
@@ -186,7 +207,7 @@ fn main() {
 }
 
 fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = parse_cli();
     let mut cfg = ClientConfig::load()?;
 
     if let Cmd::Server { cmd } = cli.cmd {
