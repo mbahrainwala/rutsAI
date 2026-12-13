@@ -5,6 +5,32 @@
 /// OpenVINO INT4 (group-wise, with some layers kept at 8 bits).
 pub const GGUF_Q4_BYTES_PER_PARAM: f64 = 0.62;
 pub const OV_INT4_BYTES_PER_PARAM: f64 = 0.58;
+/// OpenVINO INT4 for mixture-of-experts models, whose expert weights (nearly all of the model)
+/// are all INT4: `OpenVINO/Qwen3.6-35B-A3B-int4-ov` is 19.4 GB for 35.95B parameters.
+pub const OV_INT4_MOE_BYTES_PER_PARAM: f64 = 0.54;
+
+/// OpenVINO INT4 bytes per parameter for a model.
+pub fn ov_int4_bytes_per_param(moe: bool) -> f64 {
+    if moe {
+        OV_INT4_MOE_BYTES_PER_PARAM
+    } else {
+        OV_INT4_BYTES_PER_PARAM
+    }
+}
+
+/// Whether a model or repo name marks a mixture-of-experts model by its active size, as in
+/// `Qwen3.6-35B-A3B` or `Qwen3-30B-A3B-Instruct-2507`.
+pub fn is_moe_name(name: &str) -> bool {
+    let name = name.rsplit('/').next().unwrap_or(name);
+    name.split('-').any(|part| {
+        let p = part.as_bytes();
+        p.len() >= 3
+            && p[0].eq_ignore_ascii_case(&b'A')
+            && p[1].is_ascii_digit()
+            && p[p.len() - 1].eq_ignore_ascii_case(&b'B')
+            && part[1..part.len() - 1].parse::<f64>().is_ok()
+    })
+}
 
 /// GPU memory a GGUF model of `weights` bytes needs: weights, ~10% for the KV cache and compute
 /// buffers, and 1 GB of headroom.
@@ -12,9 +38,12 @@ pub fn gguf_gpu_bytes(weights: u64) -> u64 {
     weights + weights / 10 + 1_000_000_000
 }
 
-/// Whether an OpenVINO model of `bytes` fits in `ram` (at most 60% of it; 0 = unknown, assume yes).
-pub fn fits_ram(bytes: u64, ram: u64) -> bool {
-    ram == 0 || bytes <= ram * 6 / 10
+/// Whether an OpenVINO model of `bytes` fits in `ram`: at most 60% of it, or 65% for a
+/// mixture-of-experts model, whose small active size leaves less to hold per token (so
+/// Qwen3.6-35B-A3B, 19.4 GB, fits on 32 GB). 0 = unknown, assume yes.
+pub fn fits_ram(bytes: u64, ram: u64, moe: bool) -> bool {
+    let pct = if moe { 65 } else { 60 };
+    ram == 0 || bytes <= ram / 100 * pct
 }
 
 /// Names `pull` resolves on Hugging Face, with their size in billions of parameters and whether
@@ -73,7 +102,7 @@ pub fn picks(m: &Machine) -> Vec<Pick> {
     let mut cpu = Vec::new();
     for &(name, b, moe) in CATALOG {
         let gguf = (b * 1e9 * GGUF_Q4_BYTES_PER_PARAM) as u64;
-        let ov = (b * 1e9 * OV_INT4_BYTES_PER_PARAM) as u64;
+        let ov = (b * 1e9 * ov_int4_bytes_per_param(moe)) as u64;
         if m.gpu
             .as_ref()
             .is_some_and(|(_, vram)| gguf_gpu_bytes(gguf) <= *vram)
@@ -84,7 +113,7 @@ pub fn picks(m: &Machine) -> Vec<Pick> {
                 est_bytes: gguf,
                 moe,
             });
-        } else if fits_ram(ov, m.ram_bytes) {
+        } else if fits_ram(ov, m.ram_bytes, moe) {
             cpu.push(Pick {
                 name,
                 on_gpu: false,
@@ -196,6 +225,17 @@ mod tests {
     }
 
     #[test]
+    fn moe_names() {
+        assert!(is_moe_name("Qwen3.6-35B-A3B"));
+        assert!(is_moe_name("Qwen/Qwen3-30B-A3B-Instruct-2507"));
+        assert!(is_moe_name("OpenVINO/Qwen3-30B-A3B-int4-ov"));
+        assert!(is_moe_name("gpt-oss-120b-a5.1b"));
+        assert!(!is_moe_name("Qwen3.8-27B"));
+        assert!(!is_moe_name("Qwen3.5-9B-AWQ"));
+        assert!(!is_moe_name("Qwen2.5-7B-Instruct"));
+    }
+
+    #[test]
     fn help_detection() {
         let a = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         let v = ["-s", "--server", "--api-key"];
@@ -213,7 +253,11 @@ mod tests {
         let small = ["Qwen3.5-9B", "Qwen3.5-4B", "Qwen3.5-2B", "Qwen3.5-0.8B"];
         assert_eq!(names(&machine(16, None)), small);
         assert_eq!(names(&machine(24, None)), small);
-        assert_eq!(names(&machine(32, None))[0], "Qwen3.8-27B");
+        // 32 GB: the MoE model (19.4 GB at INT4) fits and comes first.
+        assert_eq!(
+            names(&machine(32, None))[..2],
+            ["Qwen3.6-35B-A3B", "Qwen3.8-27B"]
+        );
         assert_eq!(names(&machine(16, Some(8))), small);
         assert_eq!(
             names(&machine(6, None)),

@@ -38,7 +38,7 @@ impl Choice {
     }
 }
 
-use agent::recommend::{GGUF_Q4_BYTES_PER_PARAM, OV_INT4_BYTES_PER_PARAM, fits_ram};
+use agent::recommend::{GGUF_Q4_BYTES_PER_PARAM, fits_ram, is_moe_name, ov_int4_bytes_per_param};
 
 /// Whether `arg` names a model rather than a `publisher/repo`.
 pub fn is_bare_name(arg: &str) -> bool {
@@ -75,11 +75,12 @@ pub fn choices(
     let mut out: Vec<Choice> = Vec::new();
     for (repo, b) in found {
         let gguf = (b * 1e9 * GGUF_Q4_BYTES_PER_PARAM) as u64;
-        let ov = (b * 1e9 * OV_INT4_BYTES_PER_PARAM) as u64;
+        let moe = is_moe_name(&repo);
+        let ov = (b * 1e9 * ov_int4_bytes_per_param(moe)) as u64;
         let on_gpu = gpu.is_some() && gguf_gpu_bytes(gguf) <= gpu_bytes;
         let choice = if on_gpu && device.is_none_or(|d| d == Device::Dgpu) {
             Choice { repo: repo.clone(), params_b: b, pull: repo, device: Device::Dgpu, est_bytes: gguf }
-        } else if device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram) {
+        } else if device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram, moe) {
             // CPU: OpenVINO's own INT4 export when there is one (no local conversion needed).
             let pull = hub::openvino_alternatives(&repo)
                 .into_iter()

@@ -252,7 +252,8 @@ For each size it works out where it would run:
 
 - **On the NVIDIA/AMD GPU, as GGUF**, if it fits (weights + 10% + 1 GB)
 - **Otherwise on the CPU**, as OpenVINO's pre-converted INT4 when one exists (no conversion), if it
-  fits in 60% of RAM. Bigger sizes aren't offered.
+  fits in 60% of RAM (65% for mixture-of-experts models such as `Qwen3.6-35B-A3B`, whose 19.4 GB
+  INT4 export fits on 32 GB). Bigger sizes aren't offered.
 
 It recommends the biggest size that fits the GPU, otherwise the biggest overall, and lets you pick
 (Enter takes the recommendation). `--device` limits the choice to one device. The web UI and API
