@@ -39,7 +39,7 @@ pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "run_command",
         group: "coding",
-        description: "Run a build tool, compiler, interpreter or test runner in the current project folder and get its output and exit code: e.g. `javac Main.java`, `java Main`, `mvn -q test`, `python app.py`, `pytest`, `npm test`, `cargo run`, `gcc main.c -o main`, `go test ./...`. Use it after writing code to compile, run and test it; fix errors and run again. One command per call, no shell operators (&&, |, >). Only installed, allowed programs.",
+        description: "Run a build tool, compiler, interpreter or test runner in the current project folder and get its output and exit code: e.g. `javac Main.java`, `java Main`, `mvn -q test`, `python app.py`, `pytest`, `npm test`, `cargo run`, `gcc main.c -o main`, `go test ./...`. Use it after writing code to compile, run and test it; fix errors and run again. One command per call, no shell operators (&&, |, >). Only installed, allowed programs. No shells (powershell, cmd, bash): use the file tools (list_directory, find_files, search_files, read_file) for folder and file work.",
         keywords: "run execute build compile test program script code maven mvn gradle javac java python pytest pip npm node yarn cargo rust go gcc g++ clang make cmake dotnet unit tests verify check works",
         params: vec![
             req(
@@ -103,6 +103,43 @@ fn shell_operator(words: &[String]) -> Option<&str> {
             "&&" | "||" | "|" | ";" | ">" | ">>" | "<" | "2>" | "2>&1" | "&"
         )
     })
+}
+
+/// Shells: never on the default allowlist, since one would run anything and bypass the
+/// one-program, no-operators rules. Models reach for them out of habit, so they get a pointer to
+/// the right tool instead of the generic refusal.
+const SHELLS: &[&str] = &[
+    "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "wsl", "ash", "dash", "fish",
+];
+
+/// What to do instead of running a shell, worded for the model.
+fn shell_refusal(shell: &str, rest: &[String]) -> String {
+    // `powershell -c "mvn test"` / `cmd /c javac Main.java`: the real program is inside.
+    let inner = rest
+        .iter()
+        .skip_while(|w| w.starts_with('-') || w.starts_with('/'))
+        .flat_map(|w| w.split_whitespace())
+        .next()
+        .map(program_name);
+    let mut s = format!(
+        "'{shell}' is not available: run_command never starts a shell. Use rustAI's tools \
+         instead of shell commands:\n\
+         - list a folder (ls, dir, Get-ChildItem): list_directory\n\
+         - find a file by name (find, where, Get-ChildItem -Recurse -Filter): find_files\n\
+         - search text inside files (grep, findstr, Select-String): search_files\n\
+         - read a file (cat, type, Get-Content): read_file\n\
+         - create or change a file (echo >, Set-Content, Out-File): write_text_file \
+         (missing folders are created for you, so no mkdir is needed)\n\
+         - file size or dates: file_info\n\
+         To compile, build, run or test, call the program directly with run_command, \
+         e.g. `mvn test`, `javac Main.java`, `python app.py`, one command per call."
+    );
+    if let Some(p) = inner.filter(|p| !p.is_empty() && !SHELLS.contains(&p.as_str())) {
+        s.push_str(&format!(
+            "\nFor this command, call run_command with the program itself, starting with `{p}`, not `{shell} …`."
+        ));
+    }
+    s
 }
 
 /// The program's name without folder or extension, lower-case ("mvn" for "C:\…\mvn.cmd").
@@ -222,6 +259,9 @@ fn run_command(ctx: &Ctx, a: &Args) -> Result<String> {
     let allowed = &ctx.policy.commands;
     let name = program_name(prog);
     if !allowed.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+        if SHELLS.contains(&name.as_str()) {
+            bail!("{}", shell_refusal(&name, &words[1..]));
+        }
         bail!(
             "'{name}' is not an allowed program. Allowed and installed: {}. (Add it to \
              tools.commands in config.toml.)",
@@ -378,15 +418,23 @@ mod tests {
     #[test]
     fn runs_allowed_programs_only() {
         let ctx = Ctx::test();
-        let r = run_command(
-            &ctx,
-            &Args::of(serde_json::json!({ "command": "powershell -c whoami" })),
-        );
-        assert!(
-            r.unwrap_err()
+        let run = |c: &str| {
+            run_command(&ctx, &Args::of(serde_json::json!({ "command": c })))
+                .unwrap_err()
                 .to_string()
-                .contains("not an allowed program")
+        };
+        assert!(run("curl http://example.com").contains("not an allowed program"));
+        // Shells are refused with a pointer to the file tools.
+        let e = run("powershell -c whoami");
+        assert!(
+            e.contains("never starts a shell") && e.contains("list_directory"),
+            "{e}"
         );
+        let e = run("powershell -Command \"mvn -q test\"");
+        assert!(e.contains("starting with `mvn`"), "{e}");
+        let e = run("cmd /c javac Main.java");
+        assert!(e.contains("starting with `javac`"), "{e}");
+        assert!(run("bash").contains("find_files"));
         let r = run_command(
             &ctx,
             &Args::of(serde_json::json!({ "command": "git --version" })),
