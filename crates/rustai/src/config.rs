@@ -32,7 +32,8 @@ pub struct GpuConfig {
     pub backend: String,
     /// Use this llama-server instead of the one rustAI downloads.
     pub llama_server: Option<String>,
-    /// Context window (tokens) for GGUF models on a discrete GPU.
+    /// Conversation-history budget (tokens) for GGUF models on a discrete GPU. 0 = automatic:
+    /// as long as the model was trained for and the GPU's memory holds.
     pub ctx_size: u32,
 }
 
@@ -41,7 +42,7 @@ impl Default for GpuConfig {
         Self {
             backend: "auto".into(),
             llama_server: None,
-            ctx_size: 16384,
+            ctx_size: 0,
         }
     }
 }
@@ -177,23 +178,16 @@ pub struct NpuConfig {
     pub generate_hint: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Defaults: automatic window, automatic thread count.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CpuIgpuConfig {
     /// Prompt budget (tokens) for conversation history; these devices have no static window,
-    /// but the KV cache grows with it.
+    /// but the KV cache grows with it. 0 = automatic: as long as the model was trained for and
+    /// the RAM left after loading its weights holds.
     pub max_prompt_len: u32,
     /// CPU threads for inference. 0 = all logical cores but two, leaving two free for other work.
     pub cpu_threads: u32,
-}
-
-impl Default for CpuIgpuConfig {
-    fn default() -> Self {
-        Self {
-            max_prompt_len: 8192,
-            cpu_threads: 0,
-        }
-    }
 }
 
 impl CpuIgpuConfig {
@@ -294,6 +288,10 @@ impl Default for ServerConfig {
     }
 }
 
+/// Context defaults of earlier versions (see [`Config::migrate`]).
+const OLD_GPU_CTX_DEFAULT: u32 = 16384;
+const OLD_CPU_PROMPT_DEFAULT: u32 = 8192;
+
 impl Config {
     pub fn load(paths: &Paths) -> anyhow::Result<Self> {
         let p = paths.config();
@@ -303,7 +301,27 @@ impl Config {
             return Ok(cfg);
         }
         let text = std::fs::read_to_string(&p)?;
-        toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))
+        let mut cfg: Self =
+            toml::from_str(&text).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+        if cfg.migrate() {
+            cfg.save(paths)?;
+        }
+        Ok(cfg)
+    }
+
+    /// Earlier versions wrote fixed context windows into every config.toml; those defaults
+    /// become automatic sizing. Returns whether anything changed.
+    fn migrate(&mut self) -> bool {
+        let mut changed = false;
+        if self.gpu.ctx_size == OLD_GPU_CTX_DEFAULT {
+            self.gpu.ctx_size = 0;
+            changed = true;
+        }
+        if self.cpu_igpu.max_prompt_len == OLD_CPU_PROMPT_DEFAULT {
+            self.cpu_igpu.max_prompt_len = 0;
+            changed = true;
+        }
+        changed
     }
 
     pub fn save(&self, paths: &Paths) -> anyhow::Result<()> {

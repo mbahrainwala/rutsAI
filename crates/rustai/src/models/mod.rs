@@ -1,5 +1,6 @@
 //! Model management: support check, Hugging Face download, OpenVINO conversion, local registry.
 
+pub mod context;
 pub mod convert;
 pub mod hub;
 pub mod registry;

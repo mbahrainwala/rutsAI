@@ -41,6 +41,8 @@ pub struct App {
     /// (benchmarking draft models).
     api: Arc<openvino_genai_sys::Api>,
     opts: EngineOptions,
+    /// Automatic context windows already worked out, by model (see [`App::context_window`]).
+    windows: Arc<std::sync::Mutex<std::collections::HashMap<String, usize>>>,
 }
 
 /// Added to every persona's system prompt.
@@ -93,6 +95,7 @@ impl App {
             devices,
             api,
             opts,
+            windows: Default::default(),
         })
     }
 
@@ -233,7 +236,7 @@ impl App {
                 }
             }
         }
-        let window = self.max_prompt_tokens(model.device) + PROMPT_SAFETY_MARGIN;
+        let ctx = self.context_window(model) as u32;
         Ok(crate::engine::worker::LlamaJob {
             target: LlamaTarget {
                 exe: r.exe.clone(),
@@ -242,7 +245,7 @@ impl App {
                 gpu,
                 all_layers,
                 mmproj_on_gpu,
-                ctx: (window + self.config.generation.max_new_tokens as usize) as u32,
+                ctx,
                 threads: self.config.cpu_igpu.cpu_threads(),
                 draft,
                 log: self.paths.home.join("logs").join(format!("llama-{}.log", model.id)),
@@ -442,14 +445,75 @@ impl App {
         GenParams::from(&self.config.generation)
     }
 
-    /// History budget for a model on `device`.
-    pub fn max_prompt_tokens(&self, device: Device) -> usize {
-        let window = match device {
-            Device::Npu => self.config.npu.max_prompt_len,
-            Device::Cpu | Device::Igpu => self.config.cpu_igpu.max_prompt_len,
-            Device::Dgpu => self.config.gpu.ctx_size,
+    /// History budget for `model`: its context window less the reply and a safety margin.
+    pub fn max_prompt_tokens(&self, model: &ModelEntry) -> usize {
+        let reply = match model.device {
+            // The NPU's prompt and reply limits are separate settings.
+            Device::Npu => 0,
+            _ => self.config.generation.max_new_tokens as usize,
         };
-        (window as usize).saturating_sub(PROMPT_SAFETY_MARGIN)
+        self.context_window(model)
+            .saturating_sub(reply)
+            .saturating_sub(PROMPT_SAFETY_MARGIN)
+            .max(1024)
+    }
+
+    /// Tokens `model` can hold in all (prompt and reply; the prompt alone on the NPU). A setting
+    /// of 0 (the default) means as many as the model was trained for and this machine's memory
+    /// holds; see [`models::context`].
+    pub fn context_window(&self, model: &ModelEntry) -> usize {
+        let reply = self.config.generation.max_new_tokens as usize;
+        let set = match model.device {
+            Device::Npu => return self.config.npu.max_prompt_len as usize,
+            Device::Cpu | Device::Igpu => self.config.cpu_igpu.max_prompt_len as usize,
+            Device::Dgpu => self.config.gpu.ctx_size as usize,
+        };
+        if set > 0 {
+            // A configured value is the history budget; the reply comes on top.
+            return set + reply;
+        }
+        let key = format!("{}|{}|{}", model.id, model.device.as_str(), model.size_bytes);
+        if let Some(w) = self.windows.lock().unwrap().get(&key) {
+            return *w;
+        }
+        let w = self.auto_window(model);
+        tracing::info!(model = %model.id, window = w, "context window");
+        self.windows.lock().unwrap().insert(key, w);
+        w
+    }
+
+    fn auto_window(&self, model: &ModelEntry) -> usize {
+        use models::context;
+        let shape = context::shape(model);
+        // A draft model loads next to the main one.
+        let draft_bytes = model
+            .draft
+            .as_deref()
+            .filter(|_| self.config.speculative.enabled)
+            .and_then(|d| self.registry().ok()?.get(d).map(|d| d.size_bytes))
+            .filter(|_| model.draft.as_deref() != Some(model.id.as_str()))
+            .map_or(0, |b| b + b / 5);
+        let ram = || context::ram_for_kv(models::total_ram(), model.size_bytes + draft_bytes);
+        let memory = if model.format == models::registry::ModelFormat::Gguf
+            && model.device == Device::Dgpu
+        {
+            let log = |s: &str| tracing::info!("{s}");
+            let quiet = models::Progress {
+                log: &log,
+                interactive: false,
+            };
+            match self.llama(quiet) {
+                // All layers on the GPU: so is the KV cache. Otherwise llama.cpp splits the
+                // layers, and their cache, between GPU and CPU: size it by system RAM.
+                Some(r) if models::gguf_gpu_bytes(model.size_bytes) <= r.device.total_bytes => {
+                    context::vram_for_kv(r.device.total_bytes, model.size_bytes)
+                }
+                _ => ram(),
+            }
+        } else {
+            ram()
+        };
+        context::fit(shape, memory)
     }
 
     /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config).
@@ -479,7 +543,7 @@ impl App {
                 model.id
             );
         }
-        let budget = self.max_prompt_tokens(model.device);
+        let budget = self.max_prompt_tokens(model);
         // Room for tool definitions (sent with every round) and the first tool results.
         let reserve = match &tools {
             ToolMode::Off => 0,

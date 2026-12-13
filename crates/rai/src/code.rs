@@ -162,9 +162,14 @@ fn server_context(c: &Client, model: Option<&str>) -> (Option<String>, usize) {
         None => m["default"].as_bool() == Some(true),
     });
     let id = entry.and_then(|m| m["id"].as_str()).map(str::to_string);
-    let window = match entry.and_then(|m| m["device"].as_str()) {
-        Some("npu") => npu,
-        _ => other,
+    // Newer servers report each model's own (automatically sized) window.
+    let window = match entry.and_then(|m| m["max_prompt_tokens"].as_u64()) {
+        Some(n) => n as usize + 64,
+        None => match entry.and_then(|m| m["device"].as_str()) {
+            Some("npu") => npu,
+            _ if other == 0 => 8192,
+            _ => other,
+        },
     };
     (id.or(model.map(str::to_string)), window.saturating_sub(64))
 }

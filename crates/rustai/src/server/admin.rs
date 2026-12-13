@@ -55,7 +55,10 @@ async fn list_models(State(app): State<App>) -> Result<Json<Value>, ApiError> {
         .models
         .into_iter()
         .map(|m| {
+            let context = app.context_window(&m);
+            let prompt_tokens = app.max_prompt_tokens(&m);
             json!({
+                "context": context, "max_prompt_tokens": prompt_tokens,
                 "id": m.id, "repo": m.repo, "model_type": m.model_type, "size_bytes": m.size_bytes,
                 "preconverted": m.preconverted, "added": m.added,
                 "device": m.device, "kind": m.kind, "moe": m.moe,

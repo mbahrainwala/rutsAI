@@ -109,7 +109,7 @@ impl Backend for LocalBackend {
     }
 
     fn context_tokens(&self) -> usize {
-        self.app.max_prompt_tokens(self.model.device)
+        self.app.max_prompt_tokens(&self.model)
     }
 
     fn model_name(&self) -> String {
@@ -155,7 +155,7 @@ pub fn run(
     let mut opts = agent::Options::new(workspace);
     opts.max_steps = max_steps;
     // Leave room in small (NPU) windows for the conversation itself.
-    let window = app.max_prompt_tokens(model.device);
+    let window = app.max_prompt_tokens(&model);
     opts.max_tokens = if window <= 4096 { 1536 } else { 4096 };
     let backend = LocalBackend {
         app,

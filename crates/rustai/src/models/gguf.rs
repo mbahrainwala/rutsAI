@@ -163,11 +163,31 @@ pub struct GgufMeta {
     pub vocab_size: usize,
     pub block_count: u64,
     pub context_length: u64,
+    /// Attention shape, for sizing the KV cache (0 = not recorded).
+    pub head_count: u64,
+    pub head_count_kv: u64,
+    pub embedding_length: u64,
+    pub key_length: u64,
+    pub value_length: u64,
+    /// Hybrid models: every n-th layer has full attention (the rest keep a fixed-size state).
+    pub full_attention_interval: u64,
     pub chat_template: Option<String>,
     /// Recurrent or hybrid model (Mamba/SSM, RWKV, Qwen3.5's linear attention…): it has
     /// `<arch>.ssm.*`, `.wkv.*` or `.shortconv.*` keys.
     pub recurrent: bool,
 }
+
+/// Integer `<arch>.*` keys rustAI reads.
+const ARCH_INT_KEYS: [&str; 8] = [
+    ".block_count",
+    ".context_length",
+    ".embedding_length",
+    ".attention.head_count",
+    ".attention.head_count_kv",
+    ".attention.key_length",
+    ".attention.value_length",
+    ".full_attention_interval",
+];
 
 fn is_recurrent_key(key: &str) -> bool {
     [".ssm.", ".wkv.", ".shortconv."].iter().any(|k| key.contains(k))
@@ -232,7 +252,7 @@ fn read_meta_from<R: Read + Seek>(mut r: R) -> Result<GgufMeta> {
                     skip_value(&mut r, elem)?;
                 }
             }
-            (k, 4 | 5 | 10 | 11) if k.ends_with(".block_count") || k.ends_with(".context_length") => {
+            (k, 4 | 5 | 10 | 11) if ARCH_INT_KEYS.iter().any(|s| k.ends_with(s)) => {
                 let v = read_int(&mut r, ty)?;
                 arch_keys.push((k.to_string(), v));
             }
@@ -244,10 +264,22 @@ fn read_meta_from<R: Read + Seek>(mut r: R) -> Result<GgufMeta> {
         }
     }
     for (k, v) in arch_keys {
-        if k == format!("{}.block_count", meta.architecture) {
-            meta.block_count = v;
-        } else if k == format!("{}.context_length", meta.architecture) {
-            meta.context_length = v;
+        let Some(name) = k
+            .strip_prefix(meta.architecture.as_str())
+            .and_then(|r| r.strip_prefix('.'))
+        else {
+            continue;
+        };
+        match name {
+            "block_count" => meta.block_count = v,
+            "context_length" => meta.context_length = v,
+            "embedding_length" => meta.embedding_length = v,
+            "attention.head_count" => meta.head_count = v,
+            "attention.head_count_kv" => meta.head_count_kv = v,
+            "attention.key_length" => meta.key_length = v,
+            "attention.value_length" => meta.value_length = v,
+            "full_attention_interval" => meta.full_attention_interval = v,
+            _ => {}
         }
     }
     Ok(meta)

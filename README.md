@@ -564,7 +564,7 @@ port:
 - **Vision projector:** it runs on the GPU only when the card has room to spare, and otherwise on the
   CPU. Only reading images is slower then. On an 8 GB card, putting it on the GPU too pushed
   generation from 55 down to 40 tok/s.
-- **Context window:** `[gpu] ctx_size`, 16384 tokens by default.
+- **Context window:** automatic by default (`[gpu] ctx_size = 0`): as long as the model was trained for and the GPU's memory holds after the weights.
 - **Behaviour:** chat templates, tool calls and `<think>` reasoning behave as they do with OpenVINO.
 - **Log:** the server's output goes to `<data>\logs\llama-<model>.log`.
 - **Unloading:** switching models, or unloading one, stops the server.
@@ -1182,7 +1182,7 @@ min_response_len = 512      # tokens reserved for the answer
 generate_hint = "BEST_PERF" # or "FAST_COMPILE" (faster first load, slower generation)
 
 [cpu_igpu]
-max_prompt_len = 8192       # conversation-history budget for CPU/iGPU models (no static window; bigger = more KV-cache RAM)
+max_prompt_len = 0          # conversation-history budget for CPU/iGPU models; 0 = automatic (the model's trained context, capped by free RAM for the KV cache)
 cpu_threads = 0             # CPU inference threads; 0 = all logical cores but two (left free for you)
 
 [generation]
@@ -1217,7 +1217,7 @@ openai_api = true           # use built-in tools for /v1 requests that don't sen
 
 [gpu]                       # see "3.9 NVIDIA and AMD GPUs"
 backend = "auto"            # auto | openvino | cuda | rocm | vulkan
-ctx_size = 16384            # context window for GGUF models on a discrete GPU
+ctx_size = 0                # context for GGUF models on a discrete GPU; 0 = automatic (trained context, capped by GPU memory)
 # llama_server = "C:/llama/llama-server.exe"   # use your own llama.cpp instead of the downloaded one
 
 [speculative]               # see "3.8 Speculative decoding"
@@ -1234,8 +1234,10 @@ draft_devices = ["dgpu", "igpu", "npu", "cpu"]  # draft device order (the NPU mo
   one-time recompile on the next load.
 - A larger `max_prompt_len` lets the model remember more conversation, at the cost of NPU memory and
   compile time.
-- When a conversation outgrows `max_prompt_len`, the oldest messages are left out of the prompt.
-  They are not deleted, and rustAI tells you how many were left out.
+- When a conversation outgrows the window, the oldest messages are summarized by the model
+  (`[generation] auto_compact`, on by default) and the summary takes their place. They are not
+  deleted from the saved conversation. In `rustai code`, long tasks are compacted mid-task too,
+  keeping the request being worked on.
 
 **Environment variables**
 

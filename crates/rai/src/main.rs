@@ -529,9 +529,13 @@ fn status(c: &Client, label: &str) -> Result<()> {
         ),
         None => println!("Loaded:        —"),
     }
+    let cpu = match st["cpu_igpu_max_prompt_len"].as_u64() {
+        Some(0) => "automatic".to_string(),
+        _ => st["cpu_igpu_max_prompt_len"].to_string(),
+    };
     println!(
-        "Prompt window: {} tokens (NPU), {} (CPU/iGPU)",
-        st["max_prompt_len"], st["cpu_igpu_max_prompt_len"]
+        "Prompt window: {} tokens (NPU), {cpu} (CPU/iGPU)",
+        st["max_prompt_len"]
     );
     println!(
         "Converter:     {}",
