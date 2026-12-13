@@ -547,7 +547,8 @@ impl App {
         // Room for tool definitions (sent with every round) and the first tool results.
         let reserve = match &tools {
             ToolMode::Off => 0,
-            ToolMode::Builtin(_) => self.tools.policy.max_tools * 130 + 400,
+            // +4: find_tools and the read/edit/write file tools that come along with coding work.
+            ToolMode::Builtin(_) => (self.tools.policy.max_tools + 4) * 130 + 400,
             ToolMode::Client(v) => v.to_string().len() / 3 + 100,
         };
         let system = match &tools {

@@ -54,6 +54,15 @@ impl Args {
         }
     }
 
+    /// A string exactly as given, whitespace included ("" and "\n" are kept, not treated as
+    /// missing): for text that is spliced into a file.
+    pub fn raw_str(&self, name: &str) -> Option<String> {
+        match self.get(name)? {
+            Value::String(s) => Some(s.clone()),
+            v => Some(v.to_string()),
+        }
+    }
+
     pub fn str(&self, name: &str) -> Result<String> {
         self.opt_str(name)
             .ok_or_else(|| anyhow!("'{name}' is required"))

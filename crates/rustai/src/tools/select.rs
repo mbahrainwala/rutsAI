@@ -108,13 +108,14 @@ pub fn scores(query: &str) -> Vec<f32> {
     }
     let rules = rules(query);
     // "write" alone ("write me a poem") is not a request for a file: the generic file writer
-    // only comes along when the message names a file (see `rules`).
-    if !rules.iter().any(|(n, _)| *n == WRITE_TEXT_FILE)
-        && let Some(i) = catalog::all()
-            .iter()
-            .position(|t| t.name == WRITE_TEXT_FILE)
-    {
-        out[i] = 0.0;
+    // and editor only come along when the message names a file (see `rules`) or with other
+    // file/coding tools (see `select`).
+    if !rules.iter().any(|(n, _)| *n == WRITE_TEXT_FILE) {
+        for name in [WRITE_TEXT_FILE, EDIT_FILE] {
+            if let Some(i) = catalog::all().iter().position(|t| t.name == name) {
+                out[i] = 0.0;
+            }
+        }
     }
     for (name, boost) in rules {
         if let Some(i) = catalog::all().iter().position(|t| t.name == name) {
@@ -166,7 +167,8 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
     }
     // "create a file", "save it to notes.md", "write this to a file": a write is asked for.
     let wants_write = [
-        "write", "create", "save", "make", "generate", "put", "store", "export",
+        "write", "create", "save", "make", "generate", "put", "store", "export", "fix", "edit",
+        "update", "change", "modify", "correct", "repair", "rewrite", "refactor", "append",
     ]
     .iter()
     .any(|w| lower.contains(w));
@@ -277,12 +279,43 @@ pub fn select(query: &str, max: usize) -> Vec<&'static Tool> {
     idx.sort_by(|a, b| s[*b].total_cmp(&s[*a]));
     let top = idx.first().map(|&i| s[i]).unwrap_or(0.0);
     let floor = (top * 0.4).max(2.5);
-    idx.into_iter()
+    let mut picked: Vec<&'static Tool> = idx
+        .into_iter()
         .take_while(|&i| s[i] >= floor)
         .take(max)
         .map(|i| &all[i])
-        .collect()
+        .collect();
+    // Work on files or code needs the whole kit: a model handed read_files and run_command but
+    // no writer finds the bug and then can't save the fix ("fix the html page" names no file
+    // and says no "write", so write_text_file wouldn't be picked on its own).
+    if picked.iter().any(|t| CODING_KIT.contains(&t.name)) {
+        for name in [READ_FILE, EDIT_FILE, WRITE_TEXT_FILE] {
+            if !picked.iter().any(|t| t.name == name)
+                && let Some(t) = catalog::get(name)
+            {
+                picked.push(t);
+            }
+        }
+    }
+    picked
 }
+
+const READ_FILE: &str = "read_file";
+
+/// Tools whose presence means the request is about files or code in the project.
+const CODING_KIT: &[&str] = &[
+    "run_command",
+    READ_FILE,
+    "read_files",
+    "read_text_file",
+    "search_files",
+    "find_files",
+    "list_directory",
+    WRITE_TEXT_FILE,
+    EDIT_FILE,
+];
+
+const EDIT_FILE: &str = "edit_file";
 
 #[cfg(test)]
 mod tests {
@@ -336,6 +369,21 @@ mod tests {
         );
         assert!(names("find where parse_config is used in the project").contains(&"search_files"));
         assert!(!names("what is 3.5 times 2").contains(&"write_text_file"));
+        // Code/file work always gets a reader and a writer, even when no file is named.
+        for q in [
+            "the html page in this project is broken, the closing tags are missing",
+            "fix index.html",
+            "compile it with maven and fix the errors",
+            "find the pom.xml and add junit to it",
+        ] {
+            let n = names(q);
+            assert!(
+                n.contains(&"write_text_file")
+                    && n.contains(&"read_file")
+                    && n.contains(&"edit_file"),
+                "{q}: {n:?}"
+            );
+        }
     }
 
     #[test]

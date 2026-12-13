@@ -247,7 +247,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "write_text_file",
             group: "files",
-            description: "Create or overwrite a plain-text file (.txt .md .csv .json .html, source code such as .py .java .c .cpp .js .go .rs, scripts, config) in the folder rustAI is running in. Relative paths go inside it, and missing sub-folders are created (e.g. docs/notes.md). Use doc_create / excel_create for Word and Excel files.",
+            description: "Create or overwrite a plain-text file (.txt .md .csv .json .html, source code such as .py .java .c .cpp .js .go .rs, scripts, config) in the folder rustAI is running in. Relative paths go inside it, and missing sub-folders are created (e.g. docs/notes.md). To change part of an existing file, use edit_file instead. Use doc_create / excel_create for Word and Excel files.",
             keywords: "write create save new text file notes code script markdown txt md csv json html output export",
             params: vec![
                 req(
@@ -264,6 +264,32 @@ pub fn tools() -> Vec<Tool> {
             ],
             access: Access::WriteFiles,
             run: write_text_file,
+        },
+        Tool {
+            name: "edit_file",
+            group: "files",
+            description: "Change part of an existing text or code file in the project folder: replaces old_text (copied exactly from read_file output, with enough surrounding lines to be unique) with new_text. Use it to fix or extend a file without rewriting all of it; use write_text_file for new files or complete rewrites. An empty new_text deletes old_text.",
+            keywords: "edit change modify fix update patch replace insert delete line code file source correct bug refactor rename",
+            params: vec![
+                req("path", Ty::Str, "the file to change, e.g. src/index.html"),
+                req(
+                    "old_text",
+                    Ty::Str,
+                    "the exact text to replace, copied from the file; include a line or two around the change so it occurs only once",
+                ),
+                opt(
+                    "new_text",
+                    Ty::Str,
+                    "the text to put in its place (empty or left out to delete old_text)",
+                ),
+                opt(
+                    "replace_all",
+                    Ty::Bool,
+                    "replace every occurrence instead of requiring exactly one (default false)",
+                ),
+            ],
+            access: Access::WriteFiles,
+            run: edit_file,
         },
         Tool {
             name: "read_file",
@@ -413,12 +439,8 @@ fn walk(ctx: &Ctx, root: &Path, pat: Option<&str>, depth: usize) -> Vec<std::pat
 /// leading `**/` or `./` is ignored, and `**/` in the middle may also match no folders.
 fn path_glob(pat: &str, root: &Path, path: &Path, name: &str) -> bool {
     let mut p = pat.trim().replace('\\', "/");
-    loop {
-        if let Some(rest) = p.strip_prefix("**/").or_else(|| p.strip_prefix("./")) {
-            p = rest.to_string();
-        } else {
-            break;
-        }
+    while let Some(rest) = p.strip_prefix("**/").or_else(|| p.strip_prefix("./")) {
+        p = rest.to_string();
     }
     if !p.contains('/') {
         return glob(&p, name);
@@ -681,6 +703,189 @@ fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
         s.push_str(&format!(
             "\n… {more} more (narrow the search or raise maxResults)"
         ));
+    }
+    Ok(s)
+}
+
+/// 1-based line number of byte offset `at` in `s`.
+fn line_at(s: &str, at: usize) -> usize {
+    s[..at].matches('\n').count() + 1
+}
+
+/// Byte ranges of the lines of `text`, each without its line ending.
+fn line_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if c == '\n' {
+            let end = if text[..i].ends_with('\r') { i - 1 } else { i };
+            out.push((start, end));
+            start = i + 1;
+        }
+    }
+    if start < text.len() {
+        out.push((start, text.len()));
+    }
+    out
+}
+
+/// Where `old` occurs in `text` when indentation and trailing spaces are ignored, line by line:
+/// byte ranges covering whole lines. Small models often get the indent of copied code wrong.
+fn loose_matches(text: &str, old: &str) -> Vec<(usize, usize)> {
+    let want: Vec<&str> = old.trim_matches('\n').lines().map(str::trim).collect();
+    if want.is_empty() || want.iter().all(|l| l.is_empty()) {
+        return Vec::new();
+    }
+    let spans = line_spans(text);
+    let mut out = Vec::new();
+    if spans.len() < want.len() {
+        return out;
+    }
+    for i in 0..=spans.len() - want.len() {
+        if want
+            .iter()
+            .enumerate()
+            .all(|(k, w)| text[spans[i + k].0..spans[i + k].1].trim() == *w)
+        {
+            out.push((spans[i].0, spans[i + want.len() - 1].1));
+        }
+    }
+    out
+}
+
+/// A hint for old_text that wasn't found: the line where its first line nearly appears.
+fn near_miss(text: &str, old: &str) -> String {
+    let Some(first) = old.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return String::new();
+    };
+    // The line sharing the longest start with old_text's first line (ignoring case and indent).
+    let want: Vec<char> = first.to_lowercase().chars().collect();
+    let best = text
+        .lines()
+        .enumerate()
+        .map(|(n, line)| {
+            let shared = line
+                .trim()
+                .to_lowercase()
+                .chars()
+                .zip(&want)
+                .take_while(|(a, b)| a == *b)
+                .count();
+            (shared, n, line)
+        })
+        .max_by_key(|&(shared, n, _)| (shared, std::cmp::Reverse(n)));
+    match best {
+        Some((shared, n, line)) if shared >= 4.min(want.len()) => format!(
+            " The closest line is {}: `{}`.",
+            n + 1,
+            clip(line.trim(), 160)
+        ),
+        _ => String::new(),
+    }
+}
+
+fn edit_file(ctx: &Ctx, a: &Args) -> Result<String> {
+    let path = a.str("path")?;
+    // Raw: leading/trailing newlines and indentation matter when splicing text.
+    let old = a.raw_str("old_text").unwrap_or_default();
+    let new = a.raw_str("new_text").unwrap_or_default();
+    let all = a.bool_or("replace_all", false)?;
+    if old.is_empty() {
+        bail!("old_text is empty: give the exact text to replace (use write_text_file to create a file)");
+    }
+    let out = ctx.writable(&path)?;
+    if out.is_dir() {
+        bail!("{} is a folder; give a file name", out.display());
+    }
+    let bytes = std::fs::read(&out).map_err(|_| {
+        anyhow!(
+            "{} does not exist; create it with write_text_file",
+            out.display()
+        )
+    })?;
+    if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        bail!("{} is UTF-16 text; rewrite it with write_text_file", out.display());
+    }
+    if is_binary(&bytes) {
+        bail!("{} is a binary file and can't be edited as text", out.display());
+    }
+    let bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+    let text = decode_text(&bytes);
+    // Keep the file's own line endings: models send \n even for CRLF files.
+    let crlf = text.contains("\r\n");
+    let fit = |s: &str| {
+        if crlf {
+            s.replace("\r\n", "\n").replace('\n', "\r\n")
+        } else {
+            s.replace("\r\n", "\n")
+        }
+    };
+    let (old_f, new_f) = (fit(&old), fit(&new));
+
+    let exact: Vec<usize> = text.match_indices(&old_f).map(|(i, _)| i).collect();
+    let (ranges, loose) = if !exact.is_empty() {
+        (
+            exact
+                .iter()
+                .map(|&i| (i, i + old_f.len()))
+                .collect::<Vec<_>>(),
+            false,
+        )
+    } else {
+        (loose_matches(&text, &old_f), true)
+    };
+    if ranges.is_empty() {
+        bail!(
+            "old_text was not found in {}.{} Read the file again with read_file and copy the text exactly.",
+            out.display(),
+            near_miss(&text, &old_f)
+        );
+    }
+    if ranges.len() > 1 && !all {
+        let lines: Vec<String> = ranges
+            .iter()
+            .take(10)
+            .map(|r| line_at(&text, r.0).to_string())
+            .collect();
+        bail!(
+            "old_text occurs {} times in {} (lines {}): include more surrounding lines so it is unique, or set replace_all=true",
+            ranges.len(),
+            out.display(),
+            lines.join(", ")
+        );
+    }
+    let first_line = line_at(&text, ranges[0].0);
+    let mut result = String::with_capacity(text.len() + new_f.len());
+    let mut last = 0;
+    for &(s, e) in &ranges {
+        result.push_str(&text[last..s]);
+        result.push_str(&new_f);
+        last = e;
+    }
+    result.push_str(&text[last..]);
+    if result.len() > MAX_WRITE_BYTES {
+        bail!("the edited file would be over {}", size(MAX_WRITE_BYTES as u64));
+    }
+    let mut data = Vec::with_capacity(result.len() + 3);
+    if bom {
+        data.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    }
+    data.extend_from_slice(result.as_bytes());
+    std::fs::write(&out, &data).with_context(|| format!("cannot write {}", out.display()))?;
+
+    let added = new_f.lines().count().max(usize::from(!new_f.is_empty()));
+    let removed = text[ranges[0].0..ranges[0].1].lines().count().max(1);
+    let mut s = format!(
+        "Edited {}: replaced {} {} at line {first_line} ({removed} line{} → {added} line{}); the file now has {} lines.",
+        out.display(),
+        ranges.len(),
+        if ranges.len() == 1 { "occurrence" } else { "occurrences" },
+        if removed == 1 { "" } else { "s" },
+        if added == 1 { "" } else { "s" },
+        result.lines().count()
+    );
+    if loose {
+        s.push_str(" (old_text matched with different indentation; check the indent of the new lines.)");
     }
     Ok(s)
 }
@@ -1061,6 +1266,81 @@ mod tests {
         .unwrap();
         assert!(by_name.contains("find_files") && by_name.contains("sub/mod/pom.xml"), "{by_name}");
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn edit_files() {
+        let ctx = Ctx::test();
+        let name = format!("rustai-edit-{}.html", std::process::id());
+        let p = ctx.writable(&name).unwrap();
+        let read = || std::fs::read_to_string(&p).unwrap();
+        let edit = |v: serde_json::Value| {
+            let mut v = v;
+            v["path"] = serde_json::json!(name);
+            edit_file(&ctx, &Args::of(v))
+        };
+        std::fs::write(&p, "<html>\n  <body>\n    <p>hi</p>\n    <p>hi</p>\n").unwrap();
+
+        // Ambiguous: refused with line numbers, file untouched.
+        let e = edit(serde_json::json!({ "old_text": "<p>hi</p>", "new_text": "<p>yo</p>" }))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("2 times") && e.contains("lines 3, 4"), "{e}");
+
+        // Append the missing closing tags after a unique anchor.
+        let r = edit(serde_json::json!({
+            "old_text": "    <p>hi</p>\n    <p>hi</p>\n",
+            "new_text": "    <p>hi</p>\n    <p>hi</p>\n  </body>\n</html>\n"
+        }))
+        .unwrap();
+        assert!(r.starts_with("Edited") && r.contains("line 3"), "{r}");
+        assert!(read().ends_with("</body>\n</html>\n"), "{}", read());
+
+        // replace_all, and deleting with an empty new_text.
+        edit(serde_json::json!({ "old_text": "hi", "new_text": "yo", "replace_all": true }))
+            .unwrap();
+        assert_eq!(read().matches("yo").count(), 2);
+        edit(serde_json::json!({ "old_text": "    <p>yo</p>\n    <p>yo</p>\n", "new_text": "" }))
+            .unwrap();
+        assert_eq!(read(), "<html>\n  <body>\n  </body>\n</html>\n");
+
+        // Wrong indentation still matches (with a warning).
+        let r = edit(serde_json::json!({ "old_text": "<body>\n</body>", "new_text": "  <body><b>x</b>\n  </body>" }))
+            .unwrap();
+        assert!(r.contains("indentation"), "{r}");
+        assert!(read().contains("<body><b>x</b>"), "{}", read());
+
+        // Not found: a pointer to the closest line.
+        let e = edit(serde_json::json!({ "old_text": "<html lang=\"en\">", "new_text": "x" }))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("not found") && e.contains("closest line is 1: `<html>`"), "{e}");
+
+        // CRLF files keep CRLF, and a BOM is kept.
+        let mut crlf = vec![0xEF, 0xBB, 0xBF];
+        crlf.extend_from_slice(b"a\r\nb\r\nc\r\n");
+        std::fs::write(&p, &crlf).unwrap();
+        edit(serde_json::json!({ "old_text": "a\nb\n", "new_text": "a\nB\nb2\n" })).unwrap();
+        assert_eq!(
+            std::fs::read(&p).unwrap(),
+            b"\xEF\xBB\xBFa\r\nB\r\nb2\r\nc\r\n".to_vec()
+        );
+
+        // Missing files and paths outside the project are refused.
+        std::fs::remove_file(&p).ok();
+        assert!(
+            edit(serde_json::json!({ "old_text": "a", "new_text": "b" }))
+                .unwrap_err()
+                .to_string()
+                .contains("write_text_file")
+        );
+        assert!(
+            edit_file(
+                &ctx,
+                &Args::of(serde_json::json!({ "path": "../x.txt", "old_text": "a", "new_text": "b" }))
+            )
+            .is_err()
+        );
     }
 
     #[test]
