@@ -18,17 +18,15 @@ pub fn fits_ram(bytes: u64, ram: u64) -> bool {
 }
 
 /// Names `pull` resolves on Hugging Face, with their size in billions of parameters and whether
-/// they are mixture-of-experts (few active parameters, so fast even on the CPU).
+/// they are mixture-of-experts (few active parameters, so fast even on the CPU). The newest Qwen
+/// generation at each size: Qwen3.6 (MoE) and Qwen3.8 at the top, Qwen3.5 below that.
 const CATALOG: &[(&str, f64, bool)] = &[
-    ("Qwen3-32B", 32.8, false),
-    ("Qwen3-30B-A3B", 30.5, true),
+    ("Qwen3.6-35B-A3B", 36.0, true),
     ("Qwen3.8-27B", 27.8, false),
-    ("Qwen3-14B", 14.8, false),
     ("Qwen3.5-9B", 9.7, false),
-    ("Qwen3-8B", 8.2, false),
-    ("Qwen3-4B", 4.0, false),
-    ("Qwen3-1.7B", 1.7, false),
-    ("Qwen3-0.6B", 0.6, false),
+    ("Qwen3.5-4B", 4.7, false),
+    ("Qwen3.5-2B", 2.3, false),
+    ("Qwen3.5-0.8B", 0.9, false),
 ];
 
 /// The hardware models would run on.
@@ -110,7 +108,7 @@ pub fn help_text(bin: &str, place: &str, m: &Machine) -> String {
     let picks = picks(m);
     if picks.is_empty() {
         return format!(
-            "Recommended models: none of the usual sizes fit {place} ({}); try `{bin} pull Qwen3-0.6B`.",
+            "Recommended models: none of the usual sizes fit {place} ({}); try `{bin} pull Qwen3.5-0.8B`.",
             m.describe()
         );
     }
@@ -132,7 +130,7 @@ pub fn help_text(bin: &str, place: &str, m: &Machine) -> String {
             }
         );
     }
-    s += &format!("  A family name such as `{bin} pull Qwen3` lists every size that fits.");
+    s += &format!("  A family name such as `{bin} pull Qwen3.5` lists every size that fits.");
     s
 }
 
@@ -172,30 +170,29 @@ mod tests {
         picks(m).into_iter().map(|p| p.name).collect()
     }
 
+    fn machine(ram_gb: u64, gpu_gb: Option<u64>) -> Machine {
+        Machine {
+            ram_bytes: ram_gb * 1_000_000_000,
+            gpu: gpu_gb.map(|g| ("GPU".into(), g * 1_000_000_000)),
+        }
+    }
+
     #[test]
     fn gpu_machine_prefers_biggest_on_gpu() {
-        let m = Machine {
-            ram_bytes: 32_000_000_000,
-            gpu: Some(("RTX".into(), 24_000_000_000)),
-        };
-        let p = picks(&m);
-        assert_eq!(p[0].name, "Qwen3-32B");
-        let m = Machine {
-            gpu: Some(("RTX".into(), 16_000_000_000)),
-            ..m
-        };
-        assert_eq!(picks(&m)[0].name, "Qwen3-14B");
+        let p = picks(&machine(32, Some(24)));
+        assert_eq!(p[0].name, "Qwen3.8-27B");
         assert!(p[..3].iter().all(|p| p.on_gpu));
         assert_eq!(p.len(), 5);
+        assert_eq!(names(&machine(64, Some(32)))[0], "Qwen3.6-35B-A3B");
+        assert_eq!(names(&machine(32, Some(16)))[0], "Qwen3.5-9B");
     }
 
     #[test]
     fn cpu_machine_lists_moe_first() {
-        let m = Machine {
-            ram_bytes: 64_000_000_000,
-            gpu: None,
-        };
-        assert_eq!(names(&m)[..2], ["Qwen3-30B-A3B", "Qwen3-32B"]);
+        assert_eq!(
+            names(&machine(64, None))[..2],
+            ["Qwen3.6-35B-A3B", "Qwen3.8-27B"]
+        );
     }
 
     #[test]
@@ -213,44 +210,14 @@ mod tests {
 
     #[test]
     fn ram_only_machines() {
-        for gb in [16, 24] {
-            let m = Machine {
-                ram_bytes: gb * 1_000_000_000,
-                gpu: None,
-            };
-            assert_eq!(
-                names(&m),
-                [
-                    "Qwen3-14B",
-                    "Qwen3.5-9B",
-                    "Qwen3-8B",
-                    "Qwen3-4B",
-                    "Qwen3-1.7B"
-                ]
-            );
-        }
-        let m = Machine {
-            ram_bytes: 16_000_000_000,
-            gpu: Some(("RTX 4060".into(), 8_000_000_000)),
-        };
+        let small = ["Qwen3.5-9B", "Qwen3.5-4B", "Qwen3.5-2B", "Qwen3.5-0.8B"];
+        assert_eq!(names(&machine(16, None)), small);
+        assert_eq!(names(&machine(24, None)), small);
+        assert_eq!(names(&machine(32, None))[0], "Qwen3.8-27B");
+        assert_eq!(names(&machine(16, Some(8))), small);
         assert_eq!(
-            names(&m),
-            [
-                "Qwen3.5-9B",
-                "Qwen3-8B",
-                "Qwen3-4B",
-                "Qwen3-14B",
-                "Qwen3-1.7B"
-            ]
+            names(&machine(6, None)),
+            ["Qwen3.5-4B", "Qwen3.5-2B", "Qwen3.5-0.8B"]
         );
-    }
-
-    #[test]
-    fn small_machine_gets_small_models() {
-        let m = Machine {
-            ram_bytes: 6_000_000_000,
-            gpu: None,
-        };
-        assert_eq!(names(&m), ["Qwen3-4B", "Qwen3-1.7B", "Qwen3-0.6B"]);
     }
 }
