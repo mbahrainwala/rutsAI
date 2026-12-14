@@ -192,6 +192,9 @@ impl LlamaServer {
         if let Some(seed) = params.seed {
             body["seed"] = json!(seed);
         }
+        if params.no_think {
+            body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+        }
         if !params.stop.is_empty() {
             body["stop"] = json!(params.stop);
         }

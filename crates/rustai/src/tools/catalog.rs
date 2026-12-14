@@ -13,6 +13,7 @@ pub fn all() -> &'static [Tool] {
     static ALL: OnceLock<Vec<Tool>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut v = domains::all();
+        v.push(super::extract::tool());
         v.push(Tool {
             name: FIND_TOOLS,
             group: "meta",

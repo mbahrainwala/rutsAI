@@ -637,6 +637,26 @@ fn run(
                         call.function.name, params.max_new_tokens
                     ),
                 ),
+                // Needs the model, so it runs here rather than as a plain tool.
+                Some(tool) if tool.name == super::extract::NAME => {
+                    if !active.iter().any(|a| a.name == tool.name) {
+                        active.push(tool);
+                    }
+                    match ctx.policy.check(tool, &ctx.scope).and_then(|_| {
+                        super::extract::run(
+                            engine,
+                            &target,
+                            &params,
+                            ctx,
+                            &call.function.arguments,
+                            tx,
+                            cancel,
+                        )
+                    }) {
+                        Ok(out) => (true, out),
+                        Err(e) => (false, format!("Error: {e:#}")),
+                    }
+                }
                 Some(tool) => {
                     if tool.name == catalog::FIND_TOOLS {
                         let q = call
@@ -675,12 +695,16 @@ fn run(
                 / out_tokens as u128) as usize;
             // A tool call asking for more (read_file maxChars=40000) may go past the usual cap,
             // as far as the window allows.
-            let asked = call
-                .function
-                .arguments
-                .get("maxChars")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize;
+            // extract_documents' table is the whole point of calling it: let it use the room.
+            let asked = if call.function.name == super::extract::NAME {
+                120_000
+            } else {
+                call.function
+                    .arguments
+                    .get("maxChars")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize
+            };
             let limit = kit
                 .policy
                 .max_result_chars

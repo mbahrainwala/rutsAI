@@ -16,7 +16,7 @@ mod docx;
 mod encoding;
 mod exceldata;
 pub mod exec;
-mod files;
+pub mod files;
 mod finance;
 mod generate;
 mod geometry;

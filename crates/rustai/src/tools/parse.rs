@@ -205,7 +205,7 @@ fn json_calls(s: &str) -> Vec<Call> {
 }
 
 /// The first balanced `{…}` in `s`, parsed.
-fn first_json(s: &str) -> Option<Value> {
+pub(crate) fn first_json(s: &str) -> Option<Value> {
     let start = s.find('{')?;
     let mut depth = 0i32;
     let mut in_str = false;

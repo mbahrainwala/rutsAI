@@ -11,6 +11,7 @@
 pub mod agent;
 pub mod args;
 pub mod catalog;
+pub mod extract;
 pub mod net;
 pub mod parse;
 pub mod policy;

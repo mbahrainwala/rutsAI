@@ -404,7 +404,12 @@ const SKIP_DIRS: &[&str] = &[
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff"];
 
 /// Files under `root` (allowed by the read policy) whose names match `pat`, sorted by path.
-fn walk(ctx: &Ctx, root: &Path, pat: Option<&str>, depth: usize) -> Vec<std::path::PathBuf> {
+pub(crate) fn walk(
+    ctx: &Ctx,
+    root: &Path,
+    pat: Option<&str>,
+    depth: usize,
+) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, d)) = stack.pop() {
@@ -479,7 +484,7 @@ fn reader_for(path: &Path) -> Option<&'static str> {
 }
 
 /// Read one file as text, whatever its type. `max` caps plain text.
-fn read_any(ctx: &Ctx, path: &Path, max: usize) -> Result<String> {
+pub(crate) fn read_any(ctx: &Ctx, path: &Path, max: usize) -> Result<String> {
     let p = path.to_string_lossy().to_string();
     if let Some(tool) = reader_for(path) {
         let t = crate::tools::catalog::get(tool).ok_or_else(|| anyhow!("{tool} is missing"))?;
@@ -523,7 +528,7 @@ fn folder_arg(ctx: &Ctx, a: &Args) -> Result<std::path::PathBuf> {
     Ok(root)
 }
 
-fn rel(root: &Path, p: &Path) -> String {
+pub(crate) fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .unwrap_or(p)
         .to_string_lossy()

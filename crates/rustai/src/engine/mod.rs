@@ -98,6 +98,9 @@ pub struct GenParams {
     pub repetition_penalty: f32,
     pub stop: Vec<String>,
     pub seed: Option<u64>,
+    /// Ask a reasoning model to answer without thinking first (llama.cpp models whose chat
+    /// template reads `enable_thinking`, such as Qwen3.x). For short, mechanical jobs.
+    pub no_think: bool,
 }
 
 impl From<&crate::config::GenerationDefaults> for GenParams {
@@ -110,6 +113,7 @@ impl From<&crate::config::GenerationDefaults> for GenParams {
             repetition_penalty: d.repetition_penalty,
             stop: Vec::new(),
             seed: None,
+            no_think: false,
         }
     }
 }
@@ -188,6 +192,7 @@ pub fn bench_tokens_per_sec(
         repetition_penalty: 0.0,
         stop: Vec::new(),
         seed: None,
+        no_think: false,
     };
     pipe.generate(&messages, &[], None, &params, &mut |_| true)?;
     params.max_new_tokens = tokens;

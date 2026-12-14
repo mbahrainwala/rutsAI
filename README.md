@@ -1143,7 +1143,7 @@ every message, on top of the ones picked for the request.
 
 | Agent | Does | Tools it always has |
 |---|---|---|
-| `accountant` | Goes through tax documents (slips, statements, receipts, spreadsheets) and sums them, citing each source | find/read files, calculate, Excel and Word output |
+| `accountant` | Goes through tax documents (slips, statements, receipts, spreadsheets) and sums them, citing each source | `extract_documents` (reads a folder one document at a time, skips duplicate copies, adds up totals per person and box), find/read files, calculate, Excel and Word output |
 | `financial-planner` | Budgets, savings, debt, retirement and big purchases, with stated assumptions | finance calculators, portfolio analysis |
 | `stock-analyst` | Stocks, ETFs and portfolios from live data, bull and bear case | quotes, analysis, history, portfolio tools, web search |
 | `researcher` | Answers from web sources, with citations | web research, fetch, Wikipedia, Word output |
