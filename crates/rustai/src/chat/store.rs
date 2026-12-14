@@ -86,7 +86,14 @@ impl Store {
                  role TEXT NOT NULL, content TEXT NOT NULL, created TEXT NOT NULL, tokens_per_sec REAL);
              CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id);",
         )?;
-        for (name, prompt) in DEFAULT_PERSONAS {
+        let agents = super::agents::AGENTS
+            .iter()
+            .map(|a| (a.name, super::agents::stored_prompt(a)));
+        for (name, prompt) in DEFAULT_PERSONAS
+            .iter()
+            .map(|(n, p)| (*n, p.to_string()))
+            .chain(agents)
+        {
             conn.execute(
                 "INSERT OR IGNORE INTO personas(name, system_prompt) VALUES (?1, ?2)",
                 params![name, prompt],

@@ -119,6 +119,9 @@ pub struct ToolsConfig {
     pub max_rounds: usize,
     /// Tool output longer than this (characters) is truncated before the model sees it.
     pub max_result_chars: usize,
+    /// Under the default `assistant` persona, pick a built-in agent (accountant, stock-analyst,
+    /// …) from each request's words: its instructions and tools are then used for that answer.
+    pub auto_agent: bool,
     /// Allow tools that use the internet (web search, fetch, Wikipedia, stocks, HTTP).
     pub network: bool,
     /// Allow web tools to reach localhost and private network addresses (192.168.x.x, …).
@@ -153,6 +156,7 @@ impl Default for ToolsConfig {
             max_tools: 6,
             max_rounds: 100,
             max_result_chars: 16_000,
+            auto_agent: true,
             network: true,
             allow_private_network: false,
             read_dirs: None,

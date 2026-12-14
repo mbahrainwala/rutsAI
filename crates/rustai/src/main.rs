@@ -477,7 +477,7 @@ fn main() -> Result<()> {
             let tools = if no_tools {
                 ToolMode::Off
             } else {
-                app.builtin_tools(Scope::local())
+                app.builtin_tools(Scope::local(), Some(&persona))
             };
             let (req, _) = app.generate(
                 &model,

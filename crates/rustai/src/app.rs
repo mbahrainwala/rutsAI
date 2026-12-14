@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::{Result, bail};
 
+use crate::chat::agents::{self, Pick};
 use crate::chat::compact::{self, Compactor};
 use crate::chat::session;
 use crate::chat::store::{Conversation, Store};
@@ -543,13 +544,19 @@ impl App {
         context::fit(shape, memory)
     }
 
-    /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config).
-    pub fn builtin_tools(&self, scope: Scope) -> ToolMode {
-        if self.tools.policy.enabled {
-            ToolMode::Builtin(scope)
-        } else {
-            ToolMode::Off
+    /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config),
+    /// with the agent `persona` calls for: its own, one picked from each request under the
+    /// default `assistant` persona (unless `tools.auto_agent` is off), or none.
+    pub fn builtin_tools(&self, scope: Scope, persona: Option<&str>) -> ToolMode {
+        if !self.tools.policy.enabled {
+            return ToolMode::Off;
         }
+        let pick = match persona.map(agents::pick_for) {
+            Some(Pick::Auto) if !self.config.tools.auto_agent => Pick::Plain,
+            Some(p) => p,
+            None => Pick::Plain,
+        };
+        ToolMode::Builtin(scope, pick)
     }
 
     /// Fit `history` into the model's prompt window and start the reply on its device, running
@@ -571,15 +578,38 @@ impl App {
             );
         }
         let budget = self.max_prompt_tokens(model);
+        // The agent: the one chosen, or one matching the latest requests.
+        let (agent, notice) = match &tools {
+            ToolMode::Builtin(_, Pick::Fixed(a)) => (Some(*a), None),
+            ToolMode::Builtin(_, Pick::Auto) => {
+                let users = history
+                    .iter()
+                    .filter(|m| m.role == "user")
+                    .map(|m| m.content.as_str());
+                match agents::route_conversation(users) {
+                    Some(a) => (Some(a), Some(format!("using the {} agent", a.name))),
+                    None => (None, None),
+                }
+            }
+            _ => (None, None),
+        };
+        // A routed agent brings its own system prompt (the stored one, which the user may have
+        // edited) in place of the general assistant's.
+        let routed_prompt = match (&notice, agent) {
+            (Some(_), Some(a)) => self.persona_prompt(a.name)?,
+            _ => None,
+        };
+        let system = routed_prompt.as_deref().or(system);
+        let kit = agent.map(|a| a.tools).unwrap_or(&[]);
         // Room for tool definitions (sent with every round) and the first tool results.
         let reserve = match &tools {
             ToolMode::Off => 0,
             // +4: find_tools and the read/edit/write file tools that come along with coding work.
-            ToolMode::Builtin(_) => (self.tools.policy.max_tools + 4) * 130 + 400,
+            ToolMode::Builtin(..) => (self.tools.policy.max_tools + 4 + kit.len()) * 130 + 400,
             ToolMode::Client(v) => v.to_string().len() / 3 + 100,
         };
         let system = match &tools {
-            ToolMode::Builtin(_) => Some(with_tool_hint(system)),
+            ToolMode::Builtin(..) => Some(with_tool_hint(system)),
             _ => system.map(str::to_string),
         };
         let hist_budget = budget.saturating_sub(reserve).max(budget / 3);
@@ -661,6 +691,8 @@ impl App {
             prompt_budget: budget,
             compact: compact_job,
             think_budget,
+            kit,
+            notice,
         };
         Ok((agent::start(&self.engine, &self.tools, turn), dropped))
     }
@@ -720,7 +752,7 @@ impl App {
             Vec::new(),
             self.default_params(),
             scope
-                .map(|s| self.builtin_tools(s))
+                .map(|s| self.builtin_tools(s, Some(&conv.persona)))
                 .unwrap_or(ToolMode::Off),
         )
     }

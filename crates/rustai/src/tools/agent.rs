@@ -23,8 +23,9 @@ use crate::engine::{ChatMessage, Engine, Event, GenParams, GenStats, Image, Tool
 pub enum ToolMode {
     /// Plain generation.
     Off,
-    /// Built-in tools, run here with this request's permissions.
-    Builtin(super::Scope),
+    /// Built-in tools, run here with this request's permissions, and how to pick the agent
+    /// (see [`crate::chat::agents`]).
+    Builtin(super::Scope, crate::chat::agents::Pick),
     /// Tools defined by an API client (OpenAI `tools`): calls are returned, not run.
     Client(Arc<Value>),
 }
@@ -42,6 +43,10 @@ pub struct Turn {
     pub compact: Option<CompactJob>,
     /// Reasoning budget in tokens before the loop guard steps in (0: no length limit).
     pub think_budget: usize,
+    /// Tools offered on every round on top of those picked for the request (the agent's).
+    pub kit: &'static [&'static str],
+    /// Shown to the user before the reply (e.g. which agent was picked).
+    pub notice: Option<String>,
 }
 
 /// Older turns that didn't fit the prompt window, to be summarized in front of `messages`.
@@ -360,7 +365,12 @@ fn run(
         prompt_budget,
         compact,
         think_budget,
+        kit: agent_kit,
+        notice,
     } = turn;
+    if let Some(n) = notice {
+        let _ = tx.send(Event::Status(n));
+    }
     if let Some(job) = compact {
         match summarize(engine, &target, &params, &job, tx, cancel) {
             Some(summary) => compact::insert_summary(&mut messages, &summary),
@@ -377,7 +387,7 @@ fn run(
         }
     }
     let (ctx, client_tools): (Option<Ctx>, Option<Arc<Value>>) = match mode {
-        ToolMode::Builtin(scope) => (Some(kit.ctx(scope)), None),
+        ToolMode::Builtin(scope, _) => (Some(kit.ctx(scope)), None),
         ToolMode::Client(v) => (None, Some(v)),
         ToolMode::Off => {
             // Plain generation: pass the reply through, watching for loops. After a conversation
@@ -443,6 +453,12 @@ fn run(
     let mut active: Vec<&'static Tool> = Vec::new();
     if ctx.is_some() {
         active = select::select(&selection_query(&messages), kit.policy.max_tools);
+        // The agent's own tools come every time, whatever the request's words.
+        for t in agent_kit.iter().filter_map(|n| catalog::get(n)) {
+            if !active.iter().any(|a| a.name == t.name) {
+                active.push(t);
+            }
+        }
         if let Some(f) = catalog::get(catalog::FIND_TOOLS) {
             active.push(f);
         }

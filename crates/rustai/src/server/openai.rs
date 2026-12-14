@@ -295,7 +295,7 @@ async fn chat_completions(
             if let Some(up) = &upload {
                 scope.extra_read.push(up.dir.clone());
             }
-            app.builtin_tools(scope)
+            app.builtin_tools(scope, None)
         }
         _ => ToolMode::Off,
     };

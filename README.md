@@ -1134,9 +1134,28 @@ A persona is a named system prompt. Three come built in:
 
 | Name | Behaviour |
 |---|---|
-| `assistant` (default) | Helpful, concise general assistant |
+| `assistant` (default) | Helpful, concise general assistant; hands requests to an agent (below) |
 | `coder` | Expert software engineer; complete, idiomatic code |
 | `concise` | Shortest accurate answer |
+
+**Agents** are built-in personas with a job and the tools for it: their tools are offered on
+every message, on top of the ones picked for the request.
+
+| Agent | Does | Tools it always has |
+|---|---|---|
+| `accountant` | Goes through tax documents (slips, statements, receipts, spreadsheets) and sums them, citing each source | find/read files, calculate, Excel and Word output |
+| `financial-planner` | Budgets, savings, debt, retirement and big purchases, with stated assumptions | finance calculators, portfolio analysis |
+| `stock-analyst` | Stocks, ETFs and portfolios from live data, bull and bear case | quotes, analysis, history, portfolio tools, web search |
+| `researcher` | Answers from web sources, with citations | web research, fetch, Wikipedia, Word output |
+| `data-analyst` | Explores spreadsheets and CSV files with computed statistics | CSV/Excel analysis, statistics, charts |
+| `writer` | Drafts, edits and proofreads letters, reports, resumes | Word documents, text analysis, dictionary |
+| `tutor` | Step-by-step help with math and science | calculator, equation solvers, units, constants |
+
+Pick one with `rustai chat -p accountant` (or the persona menu in the web UI). Under the default
+`assistant` persona, rustAI picks an agent for each message from its words ("go through my tax
+slips" → accountant, "is NVDA overvalued" → stock-analyst) and says so; a follow-up such as "and
+for 2023?" keeps the agent. Set `tools.auto_agent = false` to turn that off. An agent's prompt is
+stored like any persona, so `rustai persona set accountant "…"` changes it.
 
 ```powershell
 rustai persona list
@@ -1205,6 +1224,7 @@ enabled = true
 max_tools = 6               # tool definitions sent per message (~60–150 prompt tokens each)
 max_rounds = 100            # tool rounds per answer (coding tasks need many)
 max_result_chars = 16000    # longer tool output is cut before the model sees it
+auto_agent = true           # under the assistant persona, pick an agent per message
 network = true              # web search, fetch, Wikipedia, stocks, HTTP
 allow_private_network = false
 # read_dirs = ["C:/Users/me/Documents", "D:/Projects"]   # default: Documents, Downloads, Desktop
