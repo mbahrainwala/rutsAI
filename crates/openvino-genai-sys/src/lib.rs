@@ -338,7 +338,12 @@ impl SpecApi {
         if let Some(p) = std::env::var_os("RUSTAI_SPEC_DLL") {
             return Some(PathBuf::from(p));
         }
-        Some(std::env::current_exe().ok()?.parent()?.join("rustai_spec.dll"))
+        Some(
+            std::env::current_exe()
+                .ok()?
+                .parent()?
+                .join("rustai_spec.dll"),
+        )
     }
 
     /// Load the shim. Must be called after [`Api::load`] (which puts the OpenVINO DLLs on `PATH`

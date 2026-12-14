@@ -71,7 +71,10 @@ fn variant(backend: Backend) -> Option<(&'static str, &'static [Asset])> {
 }
 
 fn install_dir(paths: &Paths, variant: &str) -> PathBuf {
-    paths.home.join("llama").join(format!("{LLAMA_BUILD}-{variant}"))
+    paths
+        .home
+        .join("llama")
+        .join(format!("{LLAMA_BUILD}-{variant}"))
 }
 
 fn exe_name() -> &'static str {
@@ -112,7 +115,10 @@ pub fn ensure_server(paths: &Paths, backend: Backend, p: Progress) -> Result<Pat
     for a in assets {
         let zip = downloads.join(a.file);
         if !zip.exists() || sha256_file(&zip).ok().as_deref() != Some(a.sha256) {
-            p.say(&format!("Downloading llama.cpp {LLAMA_BUILD} ({v}): {}", a.file));
+            p.say(&format!(
+                "Downloading llama.cpp {LLAMA_BUILD} ({v}): {}",
+                a.file
+            ));
             crate::runtime::download(
                 &format!("{RELEASE_URL}/{LLAMA_BUILD}/{}", a.file),
                 &zip,
@@ -138,7 +144,10 @@ pub fn ensure_server(paths: &Paths, backend: Backend, p: Progress) -> Result<Pat
     std::fs::rename(&tmp, &dir)?;
     // The archives aren't needed once unpacked.
     let _ = std::fs::remove_dir_all(&downloads);
-    p.say(&format!("✓ llama.cpp {LLAMA_BUILD} ({v}) installed in {}", dir.display()));
+    p.say(&format!(
+        "✓ llama.cpp {LLAMA_BUILD} ({v}) installed in {}",
+        dir.display()
+    ));
     Ok(dir.join(exe_name()))
 }
 
@@ -265,7 +274,10 @@ pub fn resolve(
                 continue;
             }
         };
-        match pick_device(&devices, gpu::best_discrete(gpu::detect()).map(|g| g.name.as_str())) {
+        match pick_device(
+            &devices,
+            gpu::best_discrete(gpu::detect()).map(|g| g.name.as_str()),
+        ) {
             Some(device) => {
                 result = Some(Resolved {
                     backend,
@@ -295,7 +307,12 @@ pub fn plan(paths: &Paths, cfg: &crate::config::GpuConfig, p: Progress) -> Optio
     if !backend.is_llama() {
         return None;
     }
-    resolve(paths, backend, cfg.llama_server.as_deref().map(Path::new), p)
+    resolve(
+        paths,
+        backend,
+        cfg.llama_server.as_deref().map(Path::new),
+        p,
+    )
 }
 
 /// Whether llama.cpp's device `d` is a discrete GPU: named like one Windows reports as not
@@ -319,9 +336,9 @@ fn pick_device(devices: &[LlamaDevice], prefer: Option<&str>) -> Option<LlamaDev
     devices
         .iter()
         .find(|d| {
-            prefer
-                .as_deref()
-                .is_some_and(|p| d.name.to_lowercase().contains(p) || p.contains(&d.name.to_lowercase()))
+            prefer.as_deref().is_some_and(|p| {
+                d.name.to_lowercase().contains(p) || p.contains(&d.name.to_lowercase())
+            })
         })
         .or_else(|| devices.iter().max_by_key(|d| d.total_bytes))
         .cloned()
@@ -358,7 +375,10 @@ mod tests {
             vram_bytes: 0,
             integrated,
         };
-        let gpus = [gpu("NVIDIA GeForce RTX 5060 Laptop GPU", false), gpu("Intel(R) Graphics", true)];
+        let gpus = [
+            gpu("NVIDIA GeForce RTX 5060 Laptop GPU", false),
+            gpu("Intel(R) Graphics", true),
+        ];
         assert!(is_discrete_among(&d[0], &gpus));
         assert!(!is_discrete_among(&d[1], &gpus));
         // A GPU Windows didn't report is not assumed to be discrete.

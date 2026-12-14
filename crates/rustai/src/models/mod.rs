@@ -2,11 +2,11 @@
 
 pub mod context;
 pub mod convert;
-pub mod hub;
-pub mod registry;
 pub mod draft;
 pub mod gguf;
+pub mod hub;
 pub mod names;
+pub mod registry;
 pub mod support;
 
 pub use registry::{ModelEntry, Registry};
@@ -280,7 +280,12 @@ pub fn pull(paths: &Paths, repo: &str, opts: &PullOptions, p: Progress) -> Resul
 }
 
 /// Register a pulled model (keeping a draft chosen earlier) and give it a draft if it is big.
-fn finish_pull(paths: &Paths, entry: ModelEntry, opts: &PullOptions, p: Progress) -> Result<ModelEntry> {
+fn finish_pull(
+    paths: &Paths,
+    entry: ModelEntry,
+    opts: &PullOptions,
+    p: Progress,
+) -> Result<ModelEntry> {
     let mut reg = Registry::load(paths)?;
     // Re-pulling keeps a draft chosen earlier.
     let entry = match reg.get(&entry.id) {
@@ -325,7 +330,9 @@ fn try_pull_gguf(
         return Ok(None);
     }
     if is_gguf_repo && matches!(opts.device, Some(Device::Npu | Device::Igpu)) {
-        bail!("{repo} is a GGUF model: it runs on llama.cpp (--device dgpu or cpu), not on the NPU or iGPU");
+        bail!(
+            "{repo} is a GGUF model: it runs on llama.cpp (--device dgpu or cpu), not on the NPU or iGPU"
+        );
     }
     let Some(gpu) = &opts.gpu else {
         if explicit || is_gguf_repo {
@@ -336,7 +343,10 @@ fn try_pull_gguf(
         }
         return Ok(None);
     };
-    p.say(&format!("Looking for a GGUF version of {repo} for {} ({})…", gpu.device.name, gpu.backend));
+    p.say(&format!(
+        "Looking for a GGUF version of {repo} for {} ({})…",
+        gpu.device.name, gpu.backend
+    ));
     let Some((grepo, _info, files)) = gguf::find_repo(repo, false)? else {
         if explicit || is_gguf_repo {
             bail!("no GGUF version of {repo} found on Hugging Face");
@@ -382,7 +392,11 @@ fn try_pull_gguf(
         "✓ {grepo} · {} · {:.1} GB · runs on {} ({})",
         files.quant,
         gb(files.bytes),
-        if device == Device::Dgpu { gpu.device.name.as_str() } else { "the CPU" },
+        if device == Device::Dgpu {
+            gpu.device.name.as_str()
+        } else {
+            "the CPU"
+        },
         gpu.backend
     ));
     if !grepo.eq_ignore_ascii_case(repo) {

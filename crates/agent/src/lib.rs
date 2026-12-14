@@ -440,7 +440,10 @@ impl<B: Backend> Agent<B> {
         ];
         let turn = self.backend.complete(&ask, &json!([]), 800, &mut |_| {})?;
         let summary = prompt::strip_think(&turn.text);
-        let mut text = format!("[Summary of earlier work in this session]\n{}", summary.trim());
+        let mut text = format!(
+            "[Summary of earlier work in this session]\n{}",
+            summary.trim()
+        );
         if let Some(r) = request {
             text.push_str(&format!(
                 "\n\n{REQUEST_HEADER}\n{}",
@@ -456,7 +459,10 @@ impl<B: Backend> Agent<B> {
         let mut kept = vec![self.messages[0].clone(), Msg::new("user", text)];
         // Keep user and assistant turns alternating.
         if self.messages[keep_from].role == "user" {
-            kept.push(Msg::new("assistant", "Understood. I'll continue from there."));
+            kept.push(Msg::new(
+                "assistant",
+                "Understood. I'll continue from there.",
+            ));
         }
         kept.extend(self.messages.drain(keep_from..));
         self.messages = kept;
@@ -484,7 +490,13 @@ mod tests {
 
     struct Fake;
     impl Backend for Fake {
-        fn complete(&mut self, _: &[Msg], _: &Value, _: u32, _: &mut dyn FnMut(&str)) -> Result<Turn> {
+        fn complete(
+            &mut self,
+            _: &[Msg],
+            _: &Value,
+            _: u32,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<Turn> {
             Ok(Turn {
                 text: "did things".into(),
                 finish: "stop".into(),
@@ -549,13 +561,20 @@ mod tests {
         }
         let before = a.context_used();
         assert!(a.compact_if_needed(&mut Quiet).unwrap());
-        assert!(a.context_used() < before / 2, "{} -> {}", before, a.context_used());
+        assert!(
+            a.context_used() < before / 2,
+            "{} -> {}",
+            before,
+            a.context_used()
+        );
         assert!(a.context_used() <= a.compact_threshold());
         assert!(a.messages[1].content.contains("fix the parser"));
         assert_eq!(a.messages[2].role, "assistant");
         for (i, m) in a.messages.iter().enumerate() {
             if m.role == "tool" {
-                assert!(!a.messages[i - 1].tool_calls.is_empty() || a.messages[i - 1].role == "tool");
+                assert!(
+                    !a.messages[i - 1].tool_calls.is_empty() || a.messages[i - 1].role == "tool"
+                );
             }
         }
 

@@ -65,11 +65,7 @@ impl TerminalUi {
             }
         } else {
             // Skip the blank lines templates put after </think>.
-            let s = if !self.printed_any {
-                s.trim_start()
-            } else {
-                s
-            };
+            let s = if !self.printed_any { s.trim_start() } else { s };
             if s.is_empty() {
                 return;
             }
@@ -364,7 +360,11 @@ pub fn repl<B: Backend>(agent: &mut Agent<B>, ui: &mut TerminalUi) -> Result<()>
                     ui.set_auto(on);
                     println!(
                         "{DIM}Auto-approve {}.{RESET}",
-                        if on { "on: edits and commands run without asking" } else { "off" }
+                        if on {
+                            "on: edits and commands run without asking"
+                        } else {
+                            "off"
+                        }
                     );
                 }
                 "think" => {
@@ -400,8 +400,20 @@ pub fn print_copyright() {
         eprintln!("{NOTICE}");
         return;
     }
-    let orange = Color::Rgb { r: 255, g: 135, b: 0 };
-    if crossterm::execute!(err, SetForegroundColor(orange), Print(NOTICE), ResetColor, Print("\n")).is_err() {
+    let orange = Color::Rgb {
+        r: 255,
+        g: 135,
+        b: 0,
+    };
+    if crossterm::execute!(
+        err,
+        SetForegroundColor(orange),
+        Print(NOTICE),
+        ResetColor,
+        Print("\n")
+    )
+    .is_err()
+    {
         eprintln!("{NOTICE}");
     }
 }

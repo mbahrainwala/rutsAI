@@ -499,7 +499,11 @@ impl<'a> Pipeline<'a> {
         }
         for img in images {
             if img.rgb.len() != img.width as usize * img.height as usize * 3 {
-                bail!("image buffer size does not match {}x{} RGB", img.width, img.height);
+                bail!(
+                    "image buffer size does not match {}x{} RGB",
+                    img.width,
+                    img.height
+                );
             }
         }
         let imgs: Vec<sys::rai_image> = images
@@ -518,7 +522,11 @@ impl<'a> Pipeline<'a> {
                 pipe,
                 msgs.as_ptr(),
                 tools.as_ref().map_or(ptr::null(), |t| t.as_ptr()),
-                if imgs.is_empty() { ptr::null() } else { imgs.as_ptr() },
+                if imgs.is_empty() {
+                    ptr::null()
+                } else {
+                    imgs.as_ptr()
+                },
                 imgs.len(),
                 &cfg,
                 Some(trampoline),
@@ -919,14 +927,22 @@ mod end_token_tests {
     fn merges_generation_config_and_tokenizer_eos() {
         let dir = std::env::temp_dir().join(format!("rustai-eos-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("generation_config.json"), r#"{"eos_token_id": 248044}"#).unwrap();
+        std::fs::write(
+            dir.join("generation_config.json"),
+            r#"{"eos_token_id": 248044}"#,
+        )
+        .unwrap();
         std::fs::write(
             dir.join("openvino_tokenizer.xml"),
             "<rt_info><eos_token_id value=\"248046\" /><pad_token_id value=\"248044\" /></rt_info>",
         )
         .unwrap();
         assert_eq!(end_token_ids(&dir), vec![248044, 248046]);
-        std::fs::write(dir.join("generation_config.json"), r#"{"eos_token_id": [1, 248046]}"#).unwrap();
+        std::fs::write(
+            dir.join("generation_config.json"),
+            r#"{"eos_token_id": [1, 248046]}"#,
+        )
+        .unwrap();
         assert_eq!(end_token_ids(&dir), vec![1, 248046]);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -3,7 +3,12 @@
 use std::path::Path;
 
 /// Project instruction files read into the prompt, first found wins.
-const PROJECT_FILES: &[&str] = &["RUSTAI.md", "AGENTS.md", "CLAUDE.md", ".rustai/instructions.md"];
+const PROJECT_FILES: &[&str] = &[
+    "RUSTAI.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".rustai/instructions.md",
+];
 const MAX_PROJECT_CHARS: usize = 6000;
 
 pub fn system_prompt(workspace: &Path) -> String {

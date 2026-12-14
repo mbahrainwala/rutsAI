@@ -46,10 +46,26 @@ pub fn shape(model: &ModelEntry) -> Shape {
 
 fn gguf_shape(m: &super::gguf::GgufMeta) -> Shape {
     let heads = m.head_count.max(1);
-    let kv_heads = if m.head_count_kv > 0 { m.head_count_kv } else { heads };
-    let head_dim = if m.embedding_length > 0 { m.embedding_length / heads } else { 128 };
-    let k = if m.key_length > 0 { m.key_length } else { head_dim };
-    let v = if m.value_length > 0 { m.value_length } else { head_dim };
+    let kv_heads = if m.head_count_kv > 0 {
+        m.head_count_kv
+    } else {
+        heads
+    };
+    let head_dim = if m.embedding_length > 0 {
+        m.embedding_length / heads
+    } else {
+        128
+    };
+    let k = if m.key_length > 0 {
+        m.key_length
+    } else {
+        head_dim
+    };
+    let v = if m.value_length > 0 {
+        m.value_length
+    } else {
+        head_dim
+    };
     let attn_layers = match m.full_attention_interval {
         n if n > 1 => m.block_count.div_ceil(n),
         _ => m.block_count,
@@ -67,7 +83,11 @@ fn config_shape(dir: &Path) -> Option<Shape> {
     let text = std::fs::read_to_string(dir.join("config.json")).ok()?;
     let c: Value = serde_json::from_str(&text).ok()?;
     // Vision-language models keep the language model's settings under `text_config`.
-    let t = if c["text_config"].is_object() { &c["text_config"] } else { &c };
+    let t = if c["text_config"].is_object() {
+        &c["text_config"]
+    } else {
+        &c
+    };
     let num = |k: &str| t[k].as_u64().or_else(|| c[k].as_u64()).unwrap_or(0);
     let native = match num("max_position_embeddings") {
         0 => UNKNOWN_NATIVE,
@@ -94,7 +114,10 @@ fn config_shape(dir: &Path) -> Option<Shape> {
     let attn_layers = match t["layer_types"].as_array() {
         Some(types) if !types.is_empty() => types
             .iter()
-            .filter(|l| !l.as_str().is_some_and(|s| s.contains("linear") || s.contains("mamba")))
+            .filter(|l| {
+                !l.as_str()
+                    .is_some_and(|s| s.contains("linear") || s.contains("mamba"))
+            })
             .count() as u64,
         _ => match num("full_attention_interval") {
             n if n > 1 => layers.div_ceil(n),
@@ -143,7 +166,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rustai-ctx-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let types: Vec<&str> = (0..64)
-            .map(|i| if i % 4 == 3 { "full_attention" } else { "linear_attention" })
+            .map(|i| {
+                if i % 4 == 3 {
+                    "full_attention"
+                } else {
+                    "linear_attention"
+                }
+            })
             .collect();
         let cfg = serde_json::json!({
             "text_config": {

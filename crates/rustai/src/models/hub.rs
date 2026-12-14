@@ -123,7 +123,12 @@ pub fn search_models(query: &str) -> Vec<(String, u64)> {
         return Vec::new();
     };
     list.iter()
-        .filter_map(|m| Some((m["id"].as_str()?.to_string(), m["downloads"].as_u64().unwrap_or(0))))
+        .filter_map(|m| {
+            Some((
+                m["id"].as_str()?.to_string(),
+                m["downloads"].as_u64().unwrap_or(0),
+            ))
+        })
         .collect()
 }
 

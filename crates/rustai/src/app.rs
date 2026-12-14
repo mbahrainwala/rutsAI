@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use anyhow::{Result, bail};
 
+use crate::chat::compact::{self, Compactor};
 use crate::chat::session;
 use crate::chat::store::{Conversation, Store};
 use crate::config::Config;
@@ -15,7 +16,6 @@ use crate::engine::{
 };
 use crate::models::{self, ModelEntry, Registry};
 use crate::paths::Paths;
-use crate::chat::compact::{self, Compactor};
 use crate::tools::agent::{self, CompactJob, ToolMode, Turn};
 use crate::tools::{Policy, Scope, Toolkit};
 
@@ -128,7 +128,11 @@ impl App {
         // The NPU goes ahead of the iGPU when it runs this draft faster (only matters when
         // both can run it).
         let mut order_note = None;
-        let usable = |l: &str| devices.iter().position(|d| d.label == l && d.resolved.is_ok());
+        let usable = |l: &str| {
+            devices
+                .iter()
+                .position(|d| d.label == l && d.resolved.is_ok())
+        };
         if let (Some(i), Some(n)) = (usable("igpu"), usable("npu"))
             && let Some((npu_first, why)) = npu_faster_than_igpu(&draft, &self.devices)
             && npu_first == (n > i)
@@ -183,13 +187,19 @@ impl App {
         let weights_need = models::gguf_gpu_bytes(model.size_bytes.saturating_sub(mmproj_bytes));
         let all_layers = gpu.is_some() && weights_need <= r.device.total_bytes;
         let mmproj_on_gpu = all_layers
-            && weights_need + mmproj_bytes + mmproj_bytes / 10 + 1_000_000_000 <= r.device.total_bytes;
+            && weights_need + mmproj_bytes + mmproj_bytes / 10 + 1_000_000_000
+                <= r.device.total_bytes;
         let mut notes = Vec::new();
         let mut draft = None;
         let mut draft_label = None;
         let sc = &self.config.speculative;
         let reg = Registry::load(&self.paths)?;
-        if let Some(d) = model.draft.as_deref().filter(|_| sc.enabled).and_then(|d| reg.get(d)) {
+        if let Some(d) = model
+            .draft
+            .as_deref()
+            .filter(|_| sc.enabled)
+            .and_then(|d| reg.get(d))
+        {
             if models::draft::gguf_draft_slower(&model.path) {
                 notes.push(models::draft::gguf_draft_skip_note(&model.id));
             } else if d.format != models::registry::ModelFormat::Gguf || d.gguf.is_none() {
@@ -248,7 +258,11 @@ impl App {
                 ctx,
                 threads: self.config.cpu_igpu.cpu_threads(),
                 draft,
-                log: self.paths.home.join("logs").join(format!("llama-{}.log", model.id)),
+                log: self
+                    .paths
+                    .home
+                    .join("logs")
+                    .join(format!("llama-{}.log", model.id)),
             },
             notes,
             draft_label,
@@ -275,8 +289,14 @@ impl App {
                 label.to_uppercase(),
                 draft.id
             ));
-            match crate::engine::bench_tokens_per_sec(&self.api, &draft.path, dev, &ov, &self.opts, 64)
-            {
+            match crate::engine::bench_tokens_per_sec(
+                &self.api,
+                &draft.path,
+                dev,
+                &ov,
+                &self.opts,
+                64,
+            ) {
                 Ok(tps) => {
                     say(&format!("  {:<5} {tps:.1} tok/s", label.to_uppercase()));
                     results.push((label.to_string(), tps));
@@ -354,7 +374,9 @@ impl App {
                 .map(|g| (Device::Igpu, g))
                 .ok_or_else(|| "no integrated Intel GPU visible to OpenVINO".into()),
             "cpu" => Ok((Device::Cpu, "CPU".into())),
-            other => Err(format!("unknown device '{other}' in speculative.draft_devices")),
+            other => Err(format!(
+                "unknown device '{other}' in speculative.draft_devices"
+            )),
         }
     }
 
@@ -472,7 +494,12 @@ impl App {
             // A configured value is the history budget; the reply comes on top.
             return set + reply;
         }
-        let key = format!("{}|{}|{}", model.id, model.device.as_str(), model.size_bytes);
+        let key = format!(
+            "{}|{}|{}",
+            model.id,
+            model.device.as_str(),
+            model.size_bytes
+        );
         if let Some(w) = self.windows.lock().unwrap().get(&key) {
             return *w;
         }

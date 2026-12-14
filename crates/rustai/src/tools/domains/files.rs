@@ -343,12 +343,12 @@ pub fn tools() -> Vec<Tool> {
                     Ty::Str,
                     "file name or glob, e.g. pom.xml, *.java, src/**/*.{ts,tsx}",
                 ),
-                opt("path", Ty::Str, "folder to search (default: the current folder)"),
                 opt(
-                    "maxResults",
-                    Ty::Int,
-                    "paths to return (default 200)",
+                    "path",
+                    Ty::Str,
+                    "folder to search (default: the current folder)",
                 ),
+                opt("maxResults", Ty::Int, "paths to return (default 200)"),
             ],
             access: Access::ReadFiles,
             run: find_files,
@@ -678,7 +678,11 @@ fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
                 .iter()
                 .filter(|f| {
                     f.file_name()
-                        .map(|n| n.to_string_lossy().to_lowercase().contains(&q.to_lowercase()))
+                        .map(|n| {
+                            n.to_string_lossy()
+                                .to_lowercase()
+                                .contains(&q.to_lowercase())
+                        })
                         .unwrap_or(false)
                 })
                 .take(20)
@@ -791,7 +795,9 @@ fn edit_file(ctx: &Ctx, a: &Args) -> Result<String> {
     let new = a.raw_str("new_text").unwrap_or_default();
     let all = a.bool_or("replace_all", false)?;
     if old.is_empty() {
-        bail!("old_text is empty: give the exact text to replace (use write_text_file to create a file)");
+        bail!(
+            "old_text is empty: give the exact text to replace (use write_text_file to create a file)"
+        );
     }
     let out = ctx.writable(&path)?;
     if out.is_dir() {
@@ -804,10 +810,16 @@ fn edit_file(ctx: &Ctx, a: &Args) -> Result<String> {
         )
     })?;
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
-        bail!("{} is UTF-16 text; rewrite it with write_text_file", out.display());
+        bail!(
+            "{} is UTF-16 text; rewrite it with write_text_file",
+            out.display()
+        );
     }
     if is_binary(&bytes) {
-        bail!("{} is a binary file and can't be edited as text", out.display());
+        bail!(
+            "{} is a binary file and can't be edited as text",
+            out.display()
+        );
     }
     let bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
     let text = decode_text(&bytes);
@@ -864,7 +876,10 @@ fn edit_file(ctx: &Ctx, a: &Args) -> Result<String> {
     }
     result.push_str(&text[last..]);
     if result.len() > MAX_WRITE_BYTES {
-        bail!("the edited file would be over {}", size(MAX_WRITE_BYTES as u64));
+        bail!(
+            "the edited file would be over {}",
+            size(MAX_WRITE_BYTES as u64)
+        );
     }
     let mut data = Vec::with_capacity(result.len() + 3);
     if bom {
@@ -879,13 +894,19 @@ fn edit_file(ctx: &Ctx, a: &Args) -> Result<String> {
         "Edited {}: replaced {} {} at line {first_line} ({removed} line{} → {added} line{}); the file now has {} lines.",
         out.display(),
         ranges.len(),
-        if ranges.len() == 1 { "occurrence" } else { "occurrences" },
+        if ranges.len() == 1 {
+            "occurrence"
+        } else {
+            "occurrences"
+        },
         if removed == 1 { "" } else { "s" },
         if added == 1 { "" } else { "s" },
         result.lines().count()
     );
     if loose {
-        s.push_str(" (old_text matched with different indentation; check the indent of the new lines.)");
+        s.push_str(
+            " (old_text matched with different indentation; check the indent of the new lines.)",
+        );
     }
     Ok(s)
 }
@@ -1245,7 +1266,11 @@ mod tests {
         w("pom.xml", "<project/>\n");
         w("sub/mod/pom.xml", "<project/>\n");
         let find = |n: &str| {
-            find_files(&ctx, &Args::of(serde_json::json!({ "path": rp, "name": n }))).unwrap()
+            find_files(
+                &ctx,
+                &Args::of(serde_json::json!({ "path": rp, "name": n })),
+            )
+            .unwrap()
         };
         let poms = find("pom.xml");
         assert!(
@@ -1257,14 +1282,20 @@ mod tests {
         assert!(find("src/**/*.c").starts_with("1 files"));
         assert!(find("sub/*/pom.xml").starts_with("1 files"));
         let partial = find("pom");
-        assert!(partial.contains("not") || partial.contains("containing"), "{partial}");
+        assert!(
+            partial.contains("not") || partial.contains("containing"),
+            "{partial}"
+        );
         assert!(find("nothing.here").starts_with("No files"));
         let by_name = search_files(
             &ctx,
             &Args::of(serde_json::json!({ "path": rp, "query": "pom.xml" })),
         )
         .unwrap();
-        assert!(by_name.contains("find_files") && by_name.contains("sub/mod/pom.xml"), "{by_name}");
+        assert!(
+            by_name.contains("find_files") && by_name.contains("sub/mod/pom.xml"),
+            "{by_name}"
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -1314,7 +1345,10 @@ mod tests {
         let e = edit(serde_json::json!({ "old_text": "<html lang=\"en\">", "new_text": "x" }))
             .unwrap_err()
             .to_string();
-        assert!(e.contains("not found") && e.contains("closest line is 1: `<html>`"), "{e}");
+        assert!(
+            e.contains("not found") && e.contains("closest line is 1: `<html>`"),
+            "{e}"
+        );
 
         // CRLF files keep CRLF, and a BOM is kept.
         let mut crlf = vec![0xEF, 0xBB, 0xBF];
@@ -1337,7 +1371,9 @@ mod tests {
         assert!(
             edit_file(
                 &ctx,
-                &Args::of(serde_json::json!({ "path": "../x.txt", "old_text": "a", "new_text": "b" }))
+                &Args::of(
+                    serde_json::json!({ "path": "../x.txt", "old_text": "a", "new_text": "b" })
+                )
             )
             .is_err()
         );

@@ -58,7 +58,11 @@ pub fn choices(
     // Find the official publisher among all results, then list all of its sizes (a search over
     // every publisher can bury some sizes under fine-tunes).
     let mut found = official_sizes(name, &hub::search_models_detailed(name, None));
-    if let Some(owner) = found.first().and_then(|(r, _)| r.split('/').next()).map(str::to_string) {
+    if let Some(owner) = found
+        .first()
+        .and_then(|(r, _)| r.split('/').next())
+        .map(str::to_string)
+    {
         let all = official_sizes(name, &hub::search_models_detailed(name, Some(&owner)));
         if !all.is_empty() {
             found = all;
@@ -79,14 +83,26 @@ pub fn choices(
         let ov = (b * 1e9 * ov_int4_bytes_per_param(moe)) as u64;
         let on_gpu = gpu.is_some() && gguf_gpu_bytes(gguf) <= gpu_bytes;
         let choice = if on_gpu && device.is_none_or(|d| d == Device::Dgpu) {
-            Choice { repo: repo.clone(), params_b: b, pull: repo, device: Device::Dgpu, est_bytes: gguf }
+            Choice {
+                repo: repo.clone(),
+                params_b: b,
+                pull: repo,
+                device: Device::Dgpu,
+                est_bytes: gguf,
+            }
         } else if device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram, moe) {
             // CPU: OpenVINO's own INT4 export when there is one (no local conversion needed).
             let pull = hub::openvino_alternatives(&repo)
                 .into_iter()
                 .find(|r| !r.contains("-cw-"))
                 .unwrap_or_else(|| repo.clone());
-            Choice { repo, params_b: b, pull, device: device.unwrap_or(Device::Cpu), est_bytes: ov }
+            Choice {
+                repo,
+                params_b: b,
+                pull,
+                device: device.unwrap_or(Device::Cpu),
+                est_bytes: ov,
+            }
         } else {
             continue;
         };
@@ -96,8 +112,12 @@ pub fn choices(
         bail!(
             "'{name}' has no size that fits this machine ({:.0} GB RAM{})",
             ram as f64 / 1e9,
-            gpu.map(|g| format!(", {:.1} GB on {}", g.device.total_bytes as f64 / 1e9, g.device.name))
-                .unwrap_or_default()
+            gpu.map(|g| format!(
+                ", {:.1} GB on {}",
+                g.device.total_bytes as f64 / 1e9,
+                g.device.name
+            ))
+            .unwrap_or_default()
         );
     }
     let best = recommend(&out);
@@ -125,7 +145,10 @@ fn recommend(choices: &[Choice]) -> usize {
 fn official_sizes(name: &str, list: &[Value]) -> Vec<(String, f64)> {
     let exact_size = super::draft::params_from_name(name).is_some();
     let pattern = if exact_size {
-        format!(r"(?i)^{}(?:-(?:Instruct|Thinking|Chat|it)(?:-\d{{4}})?)?$", regex::escape(name))
+        format!(
+            r"(?i)^{}(?:-(?:Instruct|Thinking|Chat|it)(?:-\d{{4}})?)?$",
+            regex::escape(name)
+        )
     } else {
         format!(
             r"(?i)^{}-\d+(?:\.\d+)?B(?:-A\d+(?:\.\d+)?B)?(?:-(?:Instruct|Thinking|Chat|it)(?:-\d{{4}})?)?$",
@@ -153,7 +176,11 @@ fn official_sizes(name: &str, list: &[Value]) -> Vec<(String, f64)> {
     for (_, owner, dl, _) in &matches {
         *by_owner.entry(owner).or_default() += dl;
     }
-    let Some(owner) = by_owner.into_iter().max_by_key(|(_, dl)| *dl).map(|(o, _)| o) else {
+    let Some(owner) = by_owner
+        .into_iter()
+        .max_by_key(|(_, dl)| *dl)
+        .map(|(o, _)| o)
+    else {
         return Vec::new();
     };
     // One repo per size: the most downloaded.
@@ -165,9 +192,14 @@ fn official_sizes(name: &str, list: &[Value]) -> Vec<(String, f64)> {
         let Some(b) = params.or_else(|| super::draft::params_from_name(id).map(|p| p / 1e9)) else {
             continue;
         };
-        let size_key = super::draft::params_from_name(id).map(|p| p / 1e9).unwrap_or(b);
+        let size_key = super::draft::params_from_name(id)
+            .map(|p| p / 1e9)
+            .unwrap_or(b);
         match best.iter_mut().find(|(r, _, _)| {
-            super::draft::params_from_name(r).map(|p| p / 1e9).unwrap_or(-1.0) == size_key
+            super::draft::params_from_name(r)
+                .map(|p| p / 1e9)
+                .unwrap_or(-1.0)
+                == size_key
         }) {
             Some(slot) if slot.2 >= dl => {}
             Some(slot) => *slot = (id.to_string(), b, dl),
@@ -191,16 +223,41 @@ mod tests {
     fn listing() -> Vec<Value> {
         vec![
             m("Qwen/Qwen3.8-27B", 27.8, 4_163_194, "image-text-to-text"),
-            m("Qwen/Qwen3.8-Flash-Next", 180.0, 543_515, "image-text-to-text"),
+            m(
+                "Qwen/Qwen3.8-Flash-Next",
+                180.0,
+                543_515,
+                "image-text-to-text",
+            ),
             m("Qwen/Qwen3.5-9B", 9.7, 4_567_556, "image-text-to-text"),
-            m("Qwen/Qwen3-4B-Instruct-2507", 4.0, 17_011_756, "text-generation"),
+            m(
+                "Qwen/Qwen3-4B-Instruct-2507",
+                4.0,
+                17_011_756,
+                "text-generation",
+            ),
             m("Qwen/Qwen3-4B", 4.0, 3_121_558, "text-generation"),
             m("Qwen/Qwen3-8B", 8.2, 5_310_738, "text-generation"),
             m("Qwen/Qwen3-14B", 14.8, 12_921_260, "text-generation"),
             m("Qwen/Qwen3-30B-A3B", 30.5, 1_000_000, "text-generation"),
-            m("Qwen/Qwen3-Coder-30B-A3B-Instruct", 30.5, 1_778_585, "text-generation"),
-            m("Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", 1.9, 1_231_189, "text-to-speech"),
-            m("Qwen/Qwen3-VL-8B-Instruct", 8.8, 3_327_790, "image-text-to-text"),
+            m(
+                "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+                30.5,
+                1_778_585,
+                "text-generation",
+            ),
+            m(
+                "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+                1.9,
+                1_231_189,
+                "text-to-speech",
+            ),
+            m(
+                "Qwen/Qwen3-VL-8B-Instruct",
+                8.8,
+                3_327_790,
+                "image-text-to-text",
+            ),
             m("unsloth/Qwen3-8B", 8.2, 900_000, "text-generation"),
             m("Qwen/Qwen3-8B-AWQ", 8.2, 800_000, "text-generation"),
         ]
@@ -211,11 +268,22 @@ mod tests {
         let q3 = official_sizes("Qwen3", &listing());
         let repos: Vec<&str> = q3.iter().map(|(r, _)| r.as_str()).collect();
         // One per size, the most downloaded; no Qwen3.5/3.8, Coder, VL, TTS, quants or re-uploads.
-        assert_eq!(repos, ["Qwen/Qwen3-4B-Instruct-2507", "Qwen/Qwen3-8B", "Qwen/Qwen3-14B", "Qwen/Qwen3-30B-A3B"]);
+        assert_eq!(
+            repos,
+            [
+                "Qwen/Qwen3-4B-Instruct-2507",
+                "Qwen/Qwen3-8B",
+                "Qwen/Qwen3-14B",
+                "Qwen/Qwen3-30B-A3B"
+            ]
+        );
         let q38 = official_sizes("qwen3.8", &listing());
         assert_eq!(q38, [("Qwen/Qwen3.8-27B".to_string(), 27.8)]);
         // A name with a size picks that size.
-        assert_eq!(official_sizes("Qwen3-14B", &listing())[0].0, "Qwen/Qwen3-14B");
+        assert_eq!(
+            official_sizes("Qwen3-14B", &listing())[0].0,
+            "Qwen/Qwen3-14B"
+        );
         assert!(official_sizes("Llama9", &listing()).is_empty());
     }
 
@@ -228,7 +296,11 @@ mod tests {
             device,
             est_bytes: 0,
         };
-        let mixed = [c(4.0, Device::Dgpu), c(8.2, Device::Dgpu), c(14.8, Device::Cpu)];
+        let mixed = [
+            c(4.0, Device::Dgpu),
+            c(8.2, Device::Dgpu),
+            c(14.8, Device::Cpu),
+        ];
         assert_eq!(recommend(&mixed), 1);
         assert_eq!(recommend(&[c(27.8, Device::Cpu)]), 0);
     }
@@ -251,7 +323,12 @@ mod tests {
             let (c, best) = choices(name, Some(&gpu), None).unwrap();
             println!("== {name}");
             for (i, ch) in c.iter().enumerate() {
-                println!("  {}{}. {}", if i == best { "*" } else { " " }, i + 1, ch.describe());
+                println!(
+                    "  {}{}. {}",
+                    if i == best { "*" } else { " " },
+                    i + 1,
+                    ch.describe()
+                );
             }
         }
     }

@@ -779,8 +779,16 @@ const COMMANDS: &[Command] = &[
     Command::new("new", "", "start a new conversation"),
     Command::new("history", "", "list recent conversations"),
     Command::new("resume", "<id>", "continue a saved conversation"),
-    Command::new("persona", "[name]", "show personas or switch this conversation's persona"),
-    Command::new("model", "[id]", "show models or switch this conversation's model"),
+    Command::new(
+        "persona",
+        "[name]",
+        "show personas or switch this conversation's persona",
+    ),
+    Command::new(
+        "model",
+        "[id]",
+        "show models or switch this conversation's model",
+    ),
     Command::new("regen", "", "regenerate the last answer"),
     Command::new("status", "", "server status"),
     Command::new("help", "", "this help"),
@@ -827,7 +835,11 @@ impl<'c> ChatMenu<'c> {
                                 "{:.1} GB · {}{}",
                                 m["size_bytes"].as_f64().unwrap_or(0.0) / 1e9,
                                 s(&m["device"]),
-                                if m["default"] == json!(true) { " · default" } else { "" }
+                                if m["default"] == json!(true) {
+                                    " · default"
+                                } else {
+                                    ""
+                                }
                             ),
                         )
                     })
@@ -1256,4 +1268,3 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     }
     out
 }
-

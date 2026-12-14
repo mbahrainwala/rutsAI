@@ -2,6 +2,7 @@
 
 mod app;
 mod chat;
+mod code;
 mod config;
 mod device;
 mod drivers;
@@ -15,7 +16,6 @@ mod runtime;
 mod server;
 mod spinner;
 mod tools;
-mod code;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -386,7 +386,8 @@ fn main() -> Result<()> {
                 }
                 reg.save(&paths)?;
                 let gpu = llama::plan(&paths, &config.gpu, progress);
-                if models::draft::ensure_draft(&paths, &id, &sc, gpu.as_ref(), progress)?.is_none() {
+                if models::draft::ensure_draft(&paths, &id, &sc, gpu.as_ref(), progress)?.is_none()
+                {
                     println!(
                         "No draft set for '{id}' (below {}B parameters, a vision model, or nothing \
                          compatible found). Use --repo to choose one.",
@@ -665,10 +666,22 @@ const COMMANDS: &[Command] = &[
     Command::new("new", "", "start a new conversation"),
     Command::new("history", "", "list recent conversations"),
     Command::new("resume", "<id>", "continue a saved conversation"),
-    Command::new("persona", "[name]", "show personas or switch this conversation's persona"),
-    Command::new("model", "[id]", "show models or switch this conversation's model"),
+    Command::new(
+        "persona",
+        "[name]",
+        "show personas or switch this conversation's persona",
+    ),
+    Command::new(
+        "model",
+        "[id]",
+        "show models or switch this conversation's model",
+    ),
     Command::new("regen", "", "regenerate the last answer"),
-    Command::new("tools", "[on|off]", "let the model call built-in tools (math, web, files…)"),
+    Command::new(
+        "tools",
+        "[on|off]",
+        "let the model call built-in tools (math, web, files…)",
+    ),
     Command::new("help", "", "this help"),
     Command::new("exit", "", "quit          (Ctrl-C stops a running answer)"),
 ];
@@ -679,7 +692,12 @@ fn chat_menu(app: &App, words: &[&str]) -> Vec<Choice> {
         [] => command_choices(COMMANDS),
         ["/model"] => app
             .registry()
-            .map(|r| r.models.iter().map(|m| Choice::new(&m.id, format!("{} · {}", m.device, m.repo))).collect())
+            .map(|r| {
+                r.models
+                    .iter()
+                    .map(|m| Choice::new(&m.id, format!("{} · {}", m.device, m.repo)))
+                    .collect()
+            })
             .unwrap_or_default(),
         ["/persona"] => app
             .store
@@ -743,7 +761,9 @@ fn repl(
 
     let mut rl = LineEditor::new();
     loop {
-        let line = match rl.read("\x1b[1;34myou>\x1b[0m ", &mut |w: &[&str]| chat_menu(app, w))? {
+        let line = match rl.read("\x1b[1;34myou>\x1b[0m ", &mut |w: &[&str]| {
+            chat_menu(app, w)
+        })? {
             Read::Line(l) => l,
             Read::Interrupted | Read::Eof => break,
         };
@@ -894,7 +914,6 @@ fn style_think(chunk: &str, thinking: &mut bool) -> String {
     out
 }
 
-
 /// After a draft is chosen: measure it on each device when asked (`--bench`), or when both the
 /// NPU and the iGPU could run it and it hasn't been measured, so the faster one goes first.
 fn bench_draft_if_useful(paths: &Paths, config: &Config, id: &str, force: bool) -> Result<()> {
@@ -926,9 +945,7 @@ fn bench_draft_if_useful(paths: &Paths, config: &Config, id: &str, force: bool) 
     }
     drop(reg);
     let app = App::start(paths.clone(), config.clone())?;
-    let both = app.devices.npu
-        && app.devices.igpu.is_some()
-        && models::is_npu_layout(&draft.path);
+    let both = app.devices.npu && app.devices.igpu.is_some() && models::is_npu_layout(&draft.path);
     if !force && (!both || !draft.draft_bench.is_empty()) {
         return Ok(());
     }
@@ -950,7 +967,10 @@ fn setup_gpu_backend(paths: &Paths, config: &Config) {
     let backend = config.gpu.wanted_backend();
     if !backend.is_llama() {
         if let Some(g) = gpu::best_discrete(gpus) {
-            println!("- GPU backend:   OpenVINO ([gpu] backend = \"{}\"; {} is not used)", config.gpu.backend, g.name);
+            println!(
+                "- GPU backend:   OpenVINO ([gpu] backend = \"{}\"; {} is not used)",
+                config.gpu.backend, g.name
+            );
         }
         return;
     }
@@ -967,7 +987,9 @@ fn setup_gpu_backend(paths: &Paths, config: &Config) {
             r.device.name,
             r.device.total_bytes as f64 / 1e9
         ),
-        None => println!("! GPU backend:   llama.cpp could not use the GPU; models run on OpenVINO (CPU/iGPU)"),
+        None => println!(
+            "! GPU backend:   llama.cpp could not use the GPU; models run on OpenVINO (CPU/iGPU)"
+        ),
     }
 }
 
@@ -1055,7 +1077,10 @@ fn doctor_gpu(paths: &Paths, config: &Config) {
     match llama::installed_server(paths, backend) {
         Some(exe) => match llama::list_devices(&exe) {
             Ok(devs) if !devs.is_empty() => {
-                println!("✓ Backend:       llama.cpp {} ({backend})", llama::LLAMA_BUILD);
+                println!(
+                    "✓ Backend:       llama.cpp {} ({backend})",
+                    llama::LLAMA_BUILD
+                );
                 for d in devs {
                     println!(
                         "    {}: {} ({:.1} GB, {:.1} GB free)",
@@ -1066,9 +1091,13 @@ fn doctor_gpu(paths: &Paths, config: &Config) {
                     );
                 }
             }
-            Ok(_) => println!("! Backend:       llama.cpp ({backend}) sees no GPU; GGUF models fall back to Vulkan or OpenVINO"),
+            Ok(_) => println!(
+                "! Backend:       llama.cpp ({backend}) sees no GPU; GGUF models fall back to Vulkan or OpenVINO"
+            ),
             Err(e) => println!("✗ Backend:       llama.cpp ({backend}) failed: {e:#}"),
         },
-        None => println!("- Backend:       llama.cpp ({backend}) not installed yet; run `rustai setup` (or it downloads on the first GGUF pull)"),
+        None => println!(
+            "- Backend:       llama.cpp ({backend}) not installed yet; run `rustai setup` (or it downloads on the first GGUF pull)"
+        ),
     }
 }

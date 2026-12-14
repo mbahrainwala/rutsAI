@@ -113,8 +113,14 @@ pub fn parse_gops(v: &str) -> Option<f64> {
 mod tests {
     #[test]
     fn gops() {
-        assert_eq!(super::parse_gops("{f16:4096,f32:2048,i8:8192,u8:8192}"), Some(4096.0));
-        assert_eq!(super::parse_gops("{bf16:0,f16:5734.4,f32:0,i8:11468.8}"), Some(5734.4));
+        assert_eq!(
+            super::parse_gops("{f16:4096,f32:2048,i8:8192,u8:8192}"),
+            Some(4096.0)
+        );
+        assert_eq!(
+            super::parse_gops("{bf16:0,f16:5734.4,f32:0,i8:11468.8}"),
+            Some(5734.4)
+        );
         assert_eq!(super::parse_gops("{i8:100}"), Some(50.0));
         assert_eq!(super::parse_gops(""), None);
     }

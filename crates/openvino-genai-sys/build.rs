@@ -45,7 +45,16 @@ fn main() {
 
     let mut cmd: Command = cl.to_command();
     cmd.current_dir(&out_dir)
-        .args(["/nologo", "/LD", "/EHsc", "/MD", "/O2", "/std:c++17", "/utf-8", "/W3"])
+        .args([
+            "/nologo",
+            "/LD",
+            "/EHsc",
+            "/MD",
+            "/O2",
+            "/std:c++17",
+            "/utf-8",
+            "/W3",
+        ])
         .args(["/DNOMINMAX", "/D_CRT_SECURE_NO_WARNINGS"])
         .arg(format!("/I{}", include.display()))
         .arg(manifest.join(SRC))
@@ -61,7 +70,9 @@ fn main() {
             for line in text.lines().filter(|l| l.contains("error")).take(10) {
                 println!("cargo:warning=spec shim: {line}");
             }
-            println!("cargo:warning=speculative decoding shim failed to compile; continuing without it");
+            println!(
+                "cargo:warning=speculative decoding shim failed to compile; continuing without it"
+            );
             return;
         }
         Err(e) => {
@@ -79,7 +90,10 @@ fn main() {
         let dest = profile_dir.join("rustai_spec.dll");
         if let Err(e) = std::fs::copy(&dll, &dest) {
             // A running rustai.exe keeps the old DLL locked.
-            println!("cargo:warning=could not copy rustai_spec.dll to {}: {e}", dest.display());
+            println!(
+                "cargo:warning=could not copy rustai_spec.dll to {}: {e}",
+                dest.display()
+            );
         }
     }
 }
@@ -99,6 +113,9 @@ fn find_sdk() -> Option<PathBuf> {
         }
     }
     let local = std::env::var_os("LOCALAPPDATA")?;
-    let d = PathBuf::from(local).join("rustAI").join("runtime").join("runtime");
+    let d = PathBuf::from(local)
+        .join("rustAI")
+        .join("runtime")
+        .join("runtime");
     ok(&d).then_some(d)
 }

@@ -374,7 +374,10 @@ fn list_path(ws: &Path, dir: &Path) -> Result<ToolResult, ToolResult> {
             )
         })
         .collect();
-    items.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    items.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+    });
     let n = items.len();
     let mut out = format!("{}/\n", rel(ws, dir));
     for (is_dir, name, size) in items.iter().take(MAX_LIST) {
@@ -513,9 +516,7 @@ fn edit_file(c: &Call, o: &Options, ui: &mut dyn Ui) -> Result<ToolResult, ToolR
     let mut old = required(c, "old_string")?.to_string();
     let mut new = arg_str(c, "new_string").unwrap_or("").to_string();
     if old.is_empty() {
-        return Err(fail(
-            "old_string is empty; use write_file to create a file",
-        ));
+        return Err(fail("old_string is empty; use write_file to create a file"));
     }
     let text = read_text(&path)?;
     // Files with Windows line endings: match the model's \n text against \r\n.
@@ -752,11 +753,7 @@ pub fn format_todos(todos: &[Todo]) -> String {
 }
 
 fn todo_write(c: &Call, todos: &mut Vec<Todo>, ui: &mut dyn Ui) -> Result<ToolResult, ToolResult> {
-    let v = c
-        .arguments
-        .get("todos")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let v = c.arguments.get("todos").cloned().unwrap_or(Value::Null);
     let list = parse_todos(&v);
     if list.is_empty() {
         return Err(fail("no tasks given; pass one task per line"));
@@ -777,10 +774,7 @@ pub fn truncate(s: &str, max: usize) -> String {
         return s.to_string();
     }
     let head: String = s.chars().take(max * 2 / 3).collect();
-    let tail: String = s
-        .chars()
-        .skip(n - max / 3)
-        .collect();
+    let tail: String = s.chars().skip(n - max / 3).collect();
     format!(
         "{head}\n… [{} characters omitted] …\n{tail}",
         n - head.chars().count() - tail.chars().count()

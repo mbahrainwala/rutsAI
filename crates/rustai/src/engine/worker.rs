@@ -146,7 +146,8 @@ impl Engine {
             cancel: cancel.clone(),
             events: etx,
         };
-        if let Err(mpsc::SendError(Job::Generate(job))) = self.tx.send(Job::Generate(Box::new(job))) {
+        if let Err(mpsc::SendError(Job::Generate(job))) = self.tx.send(Job::Generate(Box::new(job)))
+        {
             let _ = job
                 .events
                 .send(Event::Error("engine thread has stopped".into()));
@@ -336,7 +337,10 @@ fn load_speculative<'a>(
             Ok(v) => v,
             Err(why) => {
                 tracing::info!(device = %d.label, why, "draft device skipped");
-                say(format!("Draft on {}: skipped ({why})", d.label.to_uppercase()));
+                say(format!(
+                    "Draft on {}: skipped ({why})",
+                    d.label.to_uppercase()
+                ));
                 continue;
             }
         };

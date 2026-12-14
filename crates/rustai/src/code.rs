@@ -57,9 +57,7 @@ impl Backend for LocalBackend {
             self.app
                 .generate(&self.model, system, &history, Vec::new(), params, mode)?;
         if dropped > 0 {
-            eprintln!(
-                "\x1b[2m({dropped} older messages left out to fit the prompt window)\x1b[0m"
-            );
+            eprintln!("\x1b[2m({dropped} older messages left out to fit the prompt window)\x1b[0m");
         }
         crate::set_current_cancel(Some(req.cancel.clone()));
         let mut events = req.events;

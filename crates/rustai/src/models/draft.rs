@@ -37,10 +37,16 @@ const CURATED: &[(&str, &[&str])] = &[
 const CURATED_GGUF: &[(&str, &[&str])] = &[
     ("qwen3", &["Qwen/Qwen3-0.6B-GGUF", "Qwen/Qwen3-1.7B-GGUF"]),
     // Qwen3.5 GGUFs all ship a vision projector, which drafts leave out.
-    ("qwen35", &["unsloth/Qwen3.5-0.8B-GGUF", "unsloth/Qwen3.5-2B-GGUF"]),
+    (
+        "qwen35",
+        &["unsloth/Qwen3.5-0.8B-GGUF", "unsloth/Qwen3.5-2B-GGUF"],
+    ),
     (
         "qwen2",
-        &["Qwen/Qwen2.5-0.5B-Instruct-GGUF", "Qwen/Qwen2.5-1.5B-Instruct-GGUF"],
+        &[
+            "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+            "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        ],
     ),
     ("llama", &["unsloth/Llama-3.2-1B-Instruct-GGUF"]),
     ("gemma3", &["unsloth/gemma-3-1b-it-GGUF"]),
@@ -94,7 +100,12 @@ pub fn estimate_params(cfg: &Value) -> Option<f64> {
 pub fn params_from_name(name: &str) -> Option<f64> {
     let name = name.rsplit('/').next().unwrap_or(name);
     let re = regex::Regex::new(r"(?i)(?:^|[-_.])(\d+(?:\.\d+)?)b(?:$|[-_.])").ok()?;
-    re.captures(name)?.get(1)?.as_str().parse::<f64>().ok().map(|b| b * 1e9)
+    re.captures(name)?
+        .get(1)?
+        .as_str()
+        .parse::<f64>()
+        .ok()
+        .map(|b| b * 1e9)
 }
 
 /// Best estimate of a model's size: the published size in its name (`Qwen3.5-9B`) first, since
@@ -161,7 +172,9 @@ pub fn find_draft(main_repo: &str, main_cfg: &Value, p: Progress) -> Option<Stri
         if same_tokenizer(main_cfg, &cfg) {
             return Some(repo);
         }
-        p.say(&format!("  {repo}: different tokenizer, not usable as a draft"));
+        p.say(&format!(
+            "  {repo}: different tokenizer, not usable as a draft"
+        ));
     }
     None
 }
@@ -251,7 +264,8 @@ pub fn ensure_draft(
     }
     let cfg = local_config(&entry);
     if !wants_draft(sc, entry.kind, &cfg, &entry.repo, Some(&entry.path)) {
-        let big = model_params(&cfg, &entry.repo).is_some_and(|b| b >= sc.min_params_b as f64 * 1e9);
+        let big =
+            model_params(&cfg, &entry.repo).is_some_and(|b| b >= sc.min_params_b as f64 * 1e9);
         if sc.enabled && big && is_gguf(&cfg) && gguf_draft_slower(&entry.path) {
             p.say(&format!("  {}.", gguf_draft_skip_note(&entry.id)));
         } else if sc.enabled && entry.kind == ModelKind::Vlm && !is_gguf(&cfg) {
@@ -310,7 +324,9 @@ pub fn ensure_draft(
             Some(d.id)
         }
         None => {
-            p.say("  No compatible draft model found; the model runs without speculative decoding.");
+            p.say(
+                "  No compatible draft model found; the model runs without speculative decoding.",
+            );
             None
         }
     };
@@ -342,8 +358,12 @@ fn find_gguf_draft(
             .filter(|id| {
                 let l = id.to_lowercase();
                 l.ends_with("-gguf")
-                    && gguf::base_name(id).to_lowercase().starts_with(&prefix.to_lowercase())
-                    && !["embed", "rerank", "-vl", "vision", "coder"].iter().any(|bad| l.contains(bad))
+                    && gguf::base_name(id)
+                        .to_lowercase()
+                        .starts_with(&prefix.to_lowercase())
+                    && !["embed", "rerank", "-vl", "vision", "coder"]
+                        .iter()
+                        .any(|bad| l.contains(bad))
             })
             .filter_map(|id| params_from_name(&id).map(|b| (b, id)))
             .filter(|(b, _)| *b <= MAX_DRAFT_B * 1e9 && b * 4.0 <= main_b)
@@ -391,7 +411,10 @@ fn find_gguf_draft(
             ));
             return Ok(Some(d.id));
         }
-        p.say(&format!("  {}: different tokenizer, not usable as a draft; removing it", d.id));
+        p.say(&format!(
+            "  {}: different tokenizer, not usable as a draft; removing it",
+            d.id
+        ));
         let mut reg = Registry::load(paths)?;
         reg.models.retain(|m| m.id != d.id);
         reg.save(paths)?;
@@ -485,7 +508,10 @@ mod tests {
         assert_eq!(params_from_name("Qwen3-0.6B"), Some(0.6e9));
         assert_eq!(params_from_name("Qwen3.5-9B"), Some(9e9));
         assert_eq!(params_from_name("phi-4"), None);
-        assert_eq!(family_prefix("OpenVINO/Qwen3-14B-int4-ov").as_deref(), Some("Qwen3"));
+        assert_eq!(
+            family_prefix("OpenVINO/Qwen3-14B-int4-ov").as_deref(),
+            Some("Qwen3")
+        );
         assert_eq!(
             family_prefix("Qwen/Qwen2.5-7B-Instruct").as_deref(),
             Some("Qwen2.5")
@@ -499,12 +525,36 @@ mod tests {
             "num_attention_heads": 40, "num_key_value_heads": 8, "vocab_size": 151936});
         assert!(wants_draft(&sc, ModelKind::Llm, &big, "x", None));
         assert!(!wants_draft(&sc, ModelKind::Vlm, &big, "x", None));
-        assert!(!wants_draft(&sc, ModelKind::Llm, &json!({}), "Qwen3-8B", None));
-        assert!(wants_draft(&sc, ModelKind::Llm, &json!({}), "Qwen3-9B", None));
+        assert!(!wants_draft(
+            &sc,
+            ModelKind::Llm,
+            &json!({}),
+            "Qwen3-8B",
+            None
+        ));
+        assert!(wants_draft(
+            &sc,
+            ModelKind::Llm,
+            &json!({}),
+            "Qwen3-9B",
+            None
+        ));
         // GGUF vision models (llama.cpp) take a separate draft; OpenVINO ones don't.
         let gguf = json!({"model_type": "qwen35", "vocab_size": 248320, "gguf": true});
-        assert!(wants_draft(&sc, ModelKind::Vlm, &gguf, "unsloth/Qwen3.5-9B-GGUF", None));
-        assert!(!wants_draft(&sc, ModelKind::Vlm, &json!({}), "Qwen/Qwen3.5-9B", None));
+        assert!(wants_draft(
+            &sc,
+            ModelKind::Vlm,
+            &gguf,
+            "unsloth/Qwen3.5-9B-GGUF",
+            None
+        ));
+        assert!(!wants_draft(
+            &sc,
+            ModelKind::Vlm,
+            &json!({}),
+            "Qwen/Qwen3.5-9B",
+            None
+        ));
     }
 
     #[test]

@@ -14,11 +14,30 @@ const PUBLISHERS: &[&str] = &["unsloth", "bartowski", "lmstudio-community", "ggm
 /// Quantizations in order of preference for main models (good quality at ~4.5 bits/weight) and
 /// for small drafts (higher precision keeps their predictions close to the main model's).
 const MAIN_QUANTS: &[&str] = &[
-    "Q4_K_M", "UD-Q4_K_M", "UD-Q4_K_XL", "Q4_K_XL", "Q4_K_S", "IQ4_XS", "IQ4_NL", "Q4_0", "Q5_K_M", "Q6_K",
-    "Q8_0", "F16", "BF16",
+    "Q4_K_M",
+    "UD-Q4_K_M",
+    "UD-Q4_K_XL",
+    "Q4_K_XL",
+    "Q4_K_S",
+    "IQ4_XS",
+    "IQ4_NL",
+    "Q4_0",
+    "Q5_K_M",
+    "Q6_K",
+    "Q8_0",
+    "F16",
+    "BF16",
 ];
 const DRAFT_QUANTS: &[&str] = &[
-    "Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "UD-Q4_K_XL", "Q4_K_S", "Q4_0", "F16", "BF16",
+    "Q8_0",
+    "Q6_K",
+    "Q5_K_M",
+    "Q4_K_M",
+    "UD-Q4_K_XL",
+    "Q4_K_S",
+    "Q4_0",
+    "F16",
+    "BF16",
 ];
 
 /// The model name without organization, GGUF or OpenVINO suffixes:
@@ -26,7 +45,14 @@ const DRAFT_QUANTS: &[&str] = &[
 pub fn base_name(repo: &str) -> String {
     let mut name = repo.rsplit('/').next().unwrap_or(repo).to_string();
     let lower = name.to_lowercase();
-    for suffix in ["-gguf", "-int4-cw-ov", "-int4-ov", "-int8-ov", "-fp16-ov", "-ov"] {
+    for suffix in [
+        "-gguf",
+        "-int4-cw-ov",
+        "-int4-ov",
+        "-int8-ov",
+        "-fp16-ov",
+        "-ov",
+    ] {
         if lower.ends_with(suffix) {
             name.truncate(name.len() - suffix.len());
             break;
@@ -190,7 +216,9 @@ const ARCH_INT_KEYS: [&str; 8] = [
 ];
 
 fn is_recurrent_key(key: &str) -> bool {
-    [".ssm.", ".wkv.", ".shortconv."].iter().any(|k| key.contains(k))
+    [".ssm.", ".wkv.", ".shortconv."]
+        .iter()
+        .any(|k| key.contains(k))
 }
 
 /// Whether the GGUF model in `dir` is recurrent or hybrid (see [`GgufMeta::recurrent`]). Read from
@@ -209,12 +237,19 @@ pub fn is_recurrent(dir: &Path) -> bool {
     let mut weights: Vec<std::path::PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
-            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+            let n = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_lowercase();
             n.ends_with(".gguf") && !n.contains("mmproj")
         })
         .collect();
     weights.sort();
-    weights.first().and_then(|w| read_meta(w).ok()).is_some_and(|m| m.recurrent)
+    weights
+        .first()
+        .and_then(|w| read_meta(w).ok())
+        .is_some_and(|m| m.recurrent)
 }
 
 /// Read the metadata header of a GGUF file (tensor data isn't touched).
@@ -379,9 +414,18 @@ mod tests {
         assert_eq!(base_name("unsloth/Qwen3-14B-GGUF"), "Qwen3-14B");
         assert_eq!(base_name("Qwen/Qwen3-14B"), "Qwen3-14B");
         assert_eq!(quant_of("Qwen3-14B-Q4_K_M.gguf").as_deref(), Some("Q4_K_M"));
-        assert_eq!(quant_of("Qwen3.5-9B-UD-Q4_K_XL.gguf").as_deref(), Some("UD-Q4_K_XL"));
-        assert_eq!(quant_of("Qwen3.8-27B-UD-Q4_K_M.gguf").as_deref(), Some("UD-Q4_K_M"));
-        assert_eq!(quant_of("x-IQ4_XS-00001-of-00002.gguf").as_deref(), Some("IQ4_XS"));
+        assert_eq!(
+            quant_of("Qwen3.5-9B-UD-Q4_K_XL.gguf").as_deref(),
+            Some("UD-Q4_K_XL")
+        );
+        assert_eq!(
+            quant_of("Qwen3.8-27B-UD-Q4_K_M.gguf").as_deref(),
+            Some("UD-Q4_K_M")
+        );
+        assert_eq!(
+            quant_of("x-IQ4_XS-00001-of-00002.gguf").as_deref(),
+            Some("IQ4_XS")
+        );
         assert_eq!(quant_of("Qwen3-0.6B-Q8_0.gguf").as_deref(), Some("Q8_0"));
     }
 
@@ -396,7 +440,10 @@ mod tests {
         let f = pick_files(&i, false).unwrap();
         assert_eq!(f.weights, ["Qwen3-14B-Q4_K_M.gguf"]);
         assert_eq!(f.mmproj.as_deref(), Some("mmproj-F16.gguf"));
-        assert_eq!(pick_files(&i, true).unwrap().weights, ["Qwen3-14B-Q8_0.gguf"]);
+        assert_eq!(
+            pick_files(&i, true).unwrap().weights,
+            ["Qwen3-14B-Q8_0.gguf"]
+        );
 
         let s = info(&[
             ("Q4_K_M/Big-Q4_K_M-00002-of-00002.gguf", 5),

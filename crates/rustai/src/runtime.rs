@@ -48,7 +48,10 @@ pub fn vc_runtime_version() -> Option<(u32, u32, u32)> {
         return None;
     }
     let out = Command::new("reg")
-        .args(["query", r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64"])
+        .args([
+            "query",
+            r"HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64",
+        ])
         .output()
         .ok()?;
     parse_vc_runtime(&String::from_utf8_lossy(&out.stdout))
@@ -118,14 +121,22 @@ pub fn ensure_vc_runtime(paths: &Paths) -> Result<()> {
             "installing the Visual C++ runtime needs administrator rights. Run `rustai setup` again and \
              accept the prompt, or install {VC_REDIST_URL} yourself"
         ),
-        other => bail!("the Visual C++ installer failed (exit code {other}); install {VC_REDIST_URL} yourself"),
+        other => bail!(
+            "the Visual C++ installer failed (exit code {other}); install {VC_REDIST_URL} yourself"
+        ),
     }
     match vc_runtime_version() {
         Some((ma, mi, b)) => println!(
             "✓ Visual C++ runtime {ma}.{mi}.{b} installed{}",
-            if code == "3010" { " (restart Windows to finish)" } else { "" }
+            if code == "3010" {
+                " (restart Windows to finish)"
+            } else {
+                ""
+            }
         ),
-        None => println!("! Visual C++ installer finished, but the runtime isn't registered yet; restart Windows"),
+        None => println!(
+            "! Visual C++ installer finished, but the runtime isn't registered yet; restart Windows"
+        ),
     }
     Ok(())
 }
@@ -550,7 +561,6 @@ fn extract_strip_top(zip_path: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -561,7 +571,10 @@ mod tests {
                    Rbld    REG_DWORD    0x0\r\n    Version    REG_SZ    v14.52.37029.00\r\n";
         assert_eq!(super::parse_vc_runtime(out), Some((14, 52, 37029)));
         assert!(super::parse_vc_runtime(out).unwrap() >= (14, 52, 0));
-        assert_eq!(super::parse_vc_runtime(&out.replace("0x1\r", "0x0\r")), None);
+        assert_eq!(
+            super::parse_vc_runtime(&out.replace("0x1\r", "0x0\r")),
+            None
+        );
         assert_eq!(super::parse_vc_runtime(""), None);
     }
 }

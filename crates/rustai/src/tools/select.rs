@@ -201,9 +201,19 @@ fn rules(q: &str) -> Vec<(&'static str, f32)> {
     .iter()
     .any(|w| lower.contains(w));
     let about_code = names_file
-        || ["code", "java", "python", "rust", "golang", "c++", "javascript", "typescript", "node"]
-            .iter()
-            .any(|w| lower.contains(w));
+        || [
+            "code",
+            "java",
+            "python",
+            "rust",
+            "golang",
+            "c++",
+            "javascript",
+            "typescript",
+            "node",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
     if wants_run && about_code {
         r.push(("run_command", 6.0));
     }
@@ -361,7 +371,10 @@ mod tests {
         assert!(!names("write me a short poem about autumn").contains(&"write_text_file"));
         assert!(names("explain what src/app.py does").contains(&"read_file"));
         let n = names("write a python script that sorts a list and run it to test it");
-        assert!(n.contains(&"write_text_file") && n.contains(&"run_command"), "{n:?}");
+        assert!(
+            n.contains(&"write_text_file") && n.contains(&"run_command"),
+            "{n:?}"
+        );
         assert!(names("compile Main.java and run the tests with maven").contains(&"run_command"));
         assert!(!names("what is the capital of France").contains(&"run_command"));
         assert!(

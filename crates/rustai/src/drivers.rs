@@ -80,7 +80,10 @@ pub fn missing() -> Vec<Need> {
     if let Some(n) = needs_cuda_driver() {
         match needs.iter_mut().find(|x| x.vendor == Vendor::Nvidia) {
             Some(x) => x.devices.push(n),
-            None => needs.push(Need { vendor: Vendor::Nvidia, devices: vec![n] }),
+            None => needs.push(Need {
+                vendor: Vendor::Nvidia,
+                devices: vec![n],
+            }),
         }
     }
     needs
@@ -89,11 +92,19 @@ pub fn missing() -> Vec<Need> {
 /// An NVIDIA GPU that Windows lists with a driver, but whose driver reports no CUDA support.
 fn needs_cuda_driver() -> Option<String> {
     let gpus = crate::gpu::detect();
-    let nvidia = gpus.iter().find(|g| g.vendor == crate::gpu::Vendor::Nvidia)?;
+    let nvidia = gpus
+        .iter()
+        .find(|g| g.vendor == crate::gpu::Vendor::Nvidia)?;
     match crate::gpu::cuda_driver_version() {
         Some(v) if v >= 12.0 => None,
-        Some(v) => Some(format!("{} (driver supports CUDA {v}, rustAI needs 12 or newer)", nvidia.name)),
-        None => Some(format!("{} (driver doesn't report CUDA support)", nvidia.name)),
+        Some(v) => Some(format!(
+            "{} (driver supports CUDA {v}, rustAI needs 12 or newer)",
+            nvidia.name
+        )),
+        None => Some(format!(
+            "{} (driver doesn't report CUDA support)",
+            nvidia.name
+        )),
     }
 }
 
@@ -105,7 +116,9 @@ fn parse(text: &str) -> Vec<Need> {
     let mut needs: Vec<Need> = Vec::new();
     for line in text.lines() {
         let mut f = line.trim().splitn(4, '|');
-        let (Some(id), Some(status), Some(class), Some(name)) = (f.next(), f.next(), f.next(), f.next()) else {
+        let (Some(id), Some(status), Some(class), Some(name)) =
+            (f.next(), f.next(), f.next(), f.next())
+        else {
             continue;
         };
         let up = id.to_uppercase();
@@ -126,10 +139,17 @@ fn parse(text: &str) -> Vec<Need> {
         if !needs_driver {
             continue;
         }
-        let label = if name.is_empty() { id.to_string() } else { format!("{name} ({status})") };
+        let label = if name.is_empty() {
+            id.to_string()
+        } else {
+            format!("{name} ({status})")
+        };
         match needs.iter_mut().find(|n| n.vendor == vendor) {
             Some(n) => n.devices.push(label),
-            None => needs.push(Need { vendor, devices: vec![label] }),
+            None => needs.push(Need {
+                vendor,
+                devices: vec![label],
+            }),
         }
     }
     needs
@@ -186,9 +206,17 @@ pub fn setup(interactive: bool, skip: bool) {
     let winget = winget_available();
     for need in needs {
         let v = need.vendor;
-        println!("! Drivers:       {} needs a driver: {}", v.name(), need.devices.join(", "));
+        println!(
+            "! Drivers:       {} needs a driver: {}",
+            v.name(),
+            need.devices.join(", ")
+        );
         let Some((id, source, tool)) = v.winget().filter(|_| winget) else {
-            println!("  Download it from {}. {}.", v.download_page(), v.next_step());
+            println!(
+                "  Download it from {}. {}.",
+                v.download_page(),
+                v.next_step()
+            );
             continue;
         };
         if !interactive {
@@ -207,7 +235,10 @@ pub fn setup(interactive: bool, skip: bool) {
             .status()
             .is_ok_and(|s| s.success());
         if ok {
-            println!("✓ {tool} installed. {}, then run `rustai doctor`.", v.next_step());
+            println!(
+                "✓ {tool} installed. {}, then run `rustai doctor`.",
+                v.next_step()
+            );
         } else {
             println!(
                 "! winget couldn't install {tool}. Get it from {} instead.",
@@ -259,7 +290,10 @@ mod tests {
 
     #[test]
     fn vendors_have_a_way_to_get_drivers() {
-        assert_eq!(Vendor::Intel.winget().unwrap().0, "Intel.IntelDriverAndSupportAssistant");
+        assert_eq!(
+            Vendor::Intel.winget().unwrap().0,
+            "Intel.IntelDriverAndSupportAssistant"
+        );
         assert_eq!(Vendor::Nvidia.winget().unwrap().1, "msstore");
         assert!(Vendor::Amd.winget().is_none());
     }
