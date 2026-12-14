@@ -284,8 +284,53 @@ fn extract_one(
         "extraction answer:\n{out}"
     );
     let answer = ::agent::prompt::strip_think(&out);
-    parse_doc(&answer)
-        .ok_or_else(|| anyhow::anyhow!("the model's answer was not the JSON asked for"))
+    let mut doc = parse_doc(&answer)
+        .ok_or_else(|| anyhow::anyhow!("the model's answer was not the JSON asked for"))?;
+    unglue_box_numbers(&mut doc, text);
+    Ok(doc)
+}
+
+/// Undo a box number the model joined to its amount. Slips print "22 8321.39" (box 22, $8,321.39)
+/// and small models copy 228321.39. An amount that isn't in the document, while the document
+/// does show its first one to three digits, a space, and the rest, is taken as that rest.
+fn unglue_box_numbers(doc: &mut Doc, text: &str) {
+    // Thousands separators out ("60,962.90" → "60962.90") and spacing evened out.
+    static COMMA: OnceLock<regex::Regex> = OnceLock::new();
+    let comma = COMMA.get_or_init(|| regex::Regex::new(r"(\d),(\d{3})").expect("valid regex"));
+    let mut flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for _ in 0..3 {
+        flat = comma.replace_all(&flat, "$1$2").into_owned();
+    }
+    let shown = |n: &str| {
+        flat.match_indices(n).any(|(i, _)| {
+            let before = flat[..i].chars().next_back();
+            let after = flat[i + n.len()..].chars().next();
+            !before.is_some_and(|c| c.is_ascii_digit() || c == '.')
+                && !after.is_some_and(|c| c.is_ascii_digit())
+        })
+    };
+    for (label, amount) in doc.amounts.iter_mut() {
+        if *amount < 0.0 {
+            continue;
+        }
+        let a = format!("{amount:.2}");
+        if shown(&a) || shown(a.trim_end_matches(".00")) {
+            continue;
+        }
+        for k in 1..=3.min(a.find('.').unwrap_or(0).saturating_sub(1)) {
+            let (prefix, rest) = a.split_at(k);
+            if rest.starts_with('0') {
+                continue;
+            }
+            if shown(&format!("{prefix} {rest}")) && shown(rest) {
+                *amount = rest.parse().unwrap_or(*amount);
+                if !label.contains(prefix) {
+                    *label = format!("Box {prefix} {label}");
+                }
+                break;
+            }
+        }
+    }
 }
 
 /// The model's JSON answer → a [`Doc`]. Lenient: amounts may come as "$1,234.50".
@@ -453,8 +498,9 @@ fn report(
         ));
     }
     s.push_str(
-        "\nThese amounts were copied by the model one document at a time and may still contain \
-         reading mistakes: check any figure that looks wrong with read_file before relying on it.",
+        "\nThis table covers every document above: answer from it now, without reading them again. \
+         The amounts were copied by the model one document at a time and may still contain \
+         reading mistakes: read_file only the one document whose figure looks wrong.",
     );
     s
 }
@@ -462,6 +508,26 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unglues_box_numbers() {
+        let text = "T4 Statement 14 60,962.90 22 8321.39 16 3419.04\nBox 18 999.55 Total 14500.00";
+        let mut d = Doc {
+            amounts: vec![
+                ("Employment income".into(), 1460962.90),
+                ("Income tax deducted".into(), 228321.39),
+                ("Box 18 EI premiums".into(), 999.55),
+                ("Total".into(), 14500.0),
+            ],
+            ..Default::default()
+        };
+        unglue_box_numbers(&mut d, text);
+        assert_eq!(d.amounts[0], ("Box 14 Employment income".into(), 60962.90));
+        assert_eq!(d.amounts[1], ("Box 22 Income tax deducted".into(), 8321.39));
+        // Amounts that are in the document stay as they are.
+        assert_eq!(d.amounts[2].1, 999.55);
+        assert_eq!(d.amounts[3].1, 14500.0);
+    }
 
     #[test]
     fn current_folder_name_means_here() {
