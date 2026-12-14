@@ -151,7 +151,7 @@ impl Default for ToolsConfig {
         Self {
             enabled: true,
             max_tools: 6,
-            max_rounds: 8,
+            max_rounds: 100,
             max_result_chars: 16_000,
             network: true,
             allow_private_network: false,

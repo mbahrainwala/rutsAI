@@ -61,14 +61,26 @@ impl LlamaServer {
         cmd.arg("-m")
             .arg(&t.model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args(["--jinja", "--reasoning-format", "none", "--no-webui", "-np", "1"])
+            .args([
+                "--jinja",
+                "--reasoning-format",
+                "none",
+                "--no-webui",
+                "-np",
+                "1",
+            ])
             .args(["-c", &t.ctx.to_string()]);
         if t.threads > 0 {
             cmd.args(["-t", &t.threads.to_string()]);
         }
         match &t.gpu {
             // "auto" offloads as many layers as fit in the GPU's memory.
-            Some(dev) => cmd.args(["--device", dev, "-ngl", if t.all_layers { "all" } else { "auto" }]),
+            Some(dev) => cmd.args([
+                "--device",
+                dev,
+                "-ngl",
+                if t.all_layers { "all" } else { "auto" },
+            ]),
             None => cmd.args(["--device", "none", "-ngl", "0"]),
         };
         if let Some(mm) = &t.mmproj {
@@ -108,9 +120,7 @@ impl LlamaServer {
         let mut server = Self {
             child,
             base: format!("http://127.0.0.1:{port}"),
-            client: reqwest::blocking::Client::builder()
-                .timeout(None)
-                .build()?,
+            client: reqwest::blocking::Client::builder().timeout(None).build()?,
             log: t.log.clone(),
         };
         server.wait_ready(Duration::from_secs(30 * 60))?;
@@ -136,7 +146,10 @@ impl LlamaServer {
                 return Ok(());
             }
             if started.elapsed() > limit {
-                bail!("llama-server did not finish loading in {} minutes", limit.as_secs() / 60);
+                bail!(
+                    "llama-server did not finish loading in {} minutes",
+                    limit.as_secs() / 60
+                );
             }
             std::thread::sleep(Duration::from_millis(250));
         }
@@ -200,7 +213,10 @@ impl LlamaServer {
                 continue;
             };
             if let Some(err) = v.get("error") {
-                bail!("llama-server: {}", err["message"].as_str().unwrap_or("error"));
+                bail!(
+                    "llama-server: {}",
+                    err["message"].as_str().unwrap_or("error")
+                );
             }
             let choice = &v["choices"][0];
             let delta = &choice["delta"];
@@ -234,7 +250,8 @@ impl LlamaServer {
                 stats.output_tokens = t["predicted_n"].as_u64().unwrap_or(0) as usize;
                 stats.tokens_per_sec = t["predicted_per_second"].as_f64().unwrap_or(0.0) as f32;
                 stats.ttft_ms = t["prompt_ms"].as_f64().unwrap_or(0.0) as f32;
-                if let (Some(n), Some(acc)) = (t["draft_n"].as_u64(), t["draft_n_accepted"].as_u64())
+                if let (Some(n), Some(acc)) =
+                    (t["draft_n"].as_u64(), t["draft_n_accepted"].as_u64())
                     && n > 0
                 {
                     stats.draft_acceptance = Some(acc as f32 / n as f32);
@@ -244,7 +261,12 @@ impl LlamaServer {
         // Hand tool calls on in the text form the shared tool-call parser reads.
         if !stopped {
             for (name, args) in calls.iter().filter(|(n, _)| !n.is_empty()) {
-                let args: Value = serde_json::from_str(args).unwrap_or_else(|_| json!({}));
+                // Arguments cut off by the token limit: keep what arrived (the agent then tells
+                // the model its call was cut off) rather than dropping every parameter.
+                let args: Value = serde_json::from_str(args)
+                    .ok()
+                    .or_else(|| crate::tools::parse::close_truncated(args))
+                    .unwrap_or_else(|| json!({}));
                 let text = format!(
                     "\n<tool_call>\n{}\n</tool_call>",
                     json!({"name": name, "arguments": args})

@@ -193,7 +193,8 @@ fn json_calls(s: &str) -> Vec<Call> {
             }
             _ => {
                 // Models sometimes double the closing brace or add text; try a repaired parse.
-                if let Some(v) = first_json(rest) {
+                // A call cut off by the token limit is closed up, so the caller can say so.
+                if let Some(v) = first_json(rest).or_else(|| close_truncated(rest)) {
                     calls.extend(call_from(&v));
                 }
                 break;
@@ -232,6 +233,53 @@ fn first_json(s: &str) -> Option<Value> {
         }
     }
     None
+}
+
+/// JSON cut off part-way (`{"a": {"b": "tex`), closed up and parsed: the open string, arrays
+/// and objects are ended. `None` if that still doesn't parse.
+pub fn close_truncated(s: &str) -> Option<Value> {
+    let start = s.find(['{', '['])?;
+    let s = s[start..].trim_end();
+    let mut open = Vec::new();
+    let mut in_str = false;
+    let mut esc = false;
+    for c in s.chars() {
+        if in_str {
+            match c {
+                _ if esc => esc = false,
+                '\\' => esc = true,
+                '"' => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' => open.push('}'),
+            '[' => open.push(']'),
+            '}' | ']' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    let mut out = s.to_string();
+    if esc {
+        out.pop(); // a lone trailing backslash
+    }
+    if in_str {
+        out.push('"');
+    }
+    let t = out.trim_end();
+    if let Some(s) = t.strip_suffix(',') {
+        out = s.to_string();
+    } else if t.ends_with(':') {
+        out.push_str("null");
+    }
+    while let Some(c) = open.pop() {
+        out.push(c);
+    }
+    serde_json::from_str(&out).ok()
 }
 
 fn call_from(v: &Value) -> Option<Call> {
@@ -378,6 +426,20 @@ mod tests {
             name: name.into(),
             arguments: a,
         }
+    }
+
+    #[test]
+    fn truncated_call_keeps_its_arguments() {
+        let (_, calls) = extract(
+            "<tool_call>\n{\"name\": \"write_text_file\", \"arguments\": {\"path\": \"Cube.java\", \"content\": \"class Cube {\\n  int x = ",
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].arguments["path"], "Cube.java");
+        assert_eq!(
+            close_truncated("{\"a\": [1, 2,").unwrap(),
+            json!({"a": [1, 2]})
+        );
+        assert_eq!(close_truncated("{\"a\":").unwrap(), json!({"a": null}));
     }
 
     #[test]

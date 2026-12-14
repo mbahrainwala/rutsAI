@@ -39,7 +39,7 @@ pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "run_command",
         group: "coding",
-        description: "Run a build tool, compiler, interpreter or test runner in the current project folder and get its output and exit code: e.g. `javac Main.java`, `java Main`, `mvn -q test`, `python app.py`, `pytest`, `npm test`, `cargo run`, `gcc main.c -o main`, `go test ./...`. Use it after writing code to compile, run and test it; fix errors and run again. One command per call, no shell operators (&&, |, >). Only installed, allowed programs. No shells (powershell, cmd, bash): use the file tools (list_directory, find_files, search_files, read_file) for folder and file work.",
+        description: "Run a build tool, compiler, interpreter or test runner in the current project folder and get its output and exit code: e.g. `javac Main.java`, `java Main`, `mvn -q test`, `python app.py`, `pytest`, `npm test`, `cargo run`, `gcc main.c -o main`, `go test ./...`. Use it after writing code to compile, run and test it; fix errors and run again. One command per call, no shell operators (&&, |, >). Only installed, allowed programs. No shells (powershell, cmd, bash). Simple file commands work inside the project folder: ls/dir, cat/type, find, mkdir, mv/move, cp/copy, pwd.",
         keywords: "run execute build compile test program script code maven mvn gradle javac java python pytest pip npm node yarn cargo rust go gcc g++ clang make cmake dotnet unit tests verify check works",
         params: vec![
             req(
@@ -109,7 +109,16 @@ fn shell_operator(words: &[String]) -> Option<&str> {
 /// one-program, no-operators rules. Models reach for them out of habit, so they get a pointer to
 /// the right tool instead of the generic refusal.
 const SHELLS: &[&str] = &[
-    "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "wsl", "ash", "dash", "fish",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "bash",
+    "sh",
+    "zsh",
+    "wsl",
+    "ash",
+    "dash",
+    "fish",
 ];
 
 /// What to do instead of running a shell, worded for the model.
@@ -140,6 +149,191 @@ fn shell_refusal(shell: &str, rest: &[String]) -> String {
         ));
     }
     s
+}
+
+/// `ls`, `dir`, `cat`, `type`, `pwd` and their PowerShell names, answered with the file tools
+/// (they're shell built-ins on Windows, and models reach for them all the time). `None` for
+/// any other program.
+fn file_command(ctx: &Ctx, name: &str, rest: &[String], dir: &Path) -> Option<Result<String>> {
+    let tool = match name {
+        "ls" | "dir" | "gci" | "get-childitem" => "list_directory",
+        "cat" | "type" | "more" | "gc" | "get-content" => "read_file",
+        "find" => "find_files",
+        "mkdir" | "md" => "mkdir",
+        "move" | "mv" | "move-item" | "ren" | "rename" | "rename-item" => "move",
+        "copy" | "cp" | "copy-item" | "xcopy" => "copy",
+        "pwd" | "get-location" => return Some(Ok(dir.display().to_string())),
+        _ => return None,
+    };
+    let is_flag = |w: &str| w.starts_with('-') || (w.starts_with('/') && w.len() <= 3);
+    let recursive = rest.iter().any(|w| {
+        matches!(
+            w.to_lowercase().as_str(),
+            "-r" | "-recurse" | "/s" | "--recursive"
+        ) || (w.starts_with('-') && !w.starts_with("--") && w.contains('R'))
+    });
+    let target = rest.iter().find(|w| !is_flag(w)).map(String::as_str);
+    // Relative paths are relative to the folder the command would have run in.
+    let resolve = |p: &str| -> String {
+        if Path::new(p).is_absolute() || p.starts_with('~') {
+            p.to_string()
+        } else {
+            dir.join(p).to_string_lossy().into_owned()
+        }
+    };
+    if tool == "mkdir" {
+        // Inside the write folder only; write_text_file would create these anyway.
+        let mut made = Vec::new();
+        for p in rest.iter().filter(|w| !is_flag(w)) {
+            let res = ctx.writable(&resolve(p)).and_then(|full| {
+                std::fs::create_dir_all(&full)?;
+                Ok(full)
+            });
+            match res {
+                Ok(full) => made.push(full.display().to_string()),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        if made.is_empty() {
+            return Some(Err(anyhow!("mkdir: give the folder to create")));
+        }
+        return Some(Ok(format!("Created folder(s): {}", made.join(", "))));
+    }
+    if tool == "move" || tool == "copy" {
+        return Some(move_or_copy(ctx, name, tool == "move", rest, &resolve));
+    }
+    let args = if tool == "find_files" {
+        // `find [folder] -name PATTERN` (or -iname); no -name: every file.
+        let name = rest
+            .iter()
+            .position(|w| matches!(w.as_str(), "-name" | "-iname"))
+            .and_then(|i| rest.get(i + 1))
+            .map(String::as_str)
+            .unwrap_or("*");
+        let folder = rest
+            .first()
+            .filter(|w| !is_flag(w))
+            .map(String::as_str)
+            .unwrap_or(".");
+        serde_json::json!({ "name": name, "path": resolve(folder) })
+    } else if tool == "list_directory" {
+        let target = target.unwrap_or(".");
+        // `ls src/*.java`: a folder and a filter.
+        let (folder, pattern) = match Path::new(target).file_name() {
+            Some(f) if target.contains(['*', '?']) => {
+                let f = f.to_string_lossy().into_owned();
+                let parent = target[..target.len() - f.len()].trim_end_matches(['/', '\\']);
+                (if parent.is_empty() { "." } else { parent }, Some(f))
+            }
+            _ => (target, None),
+        };
+        let mut a = serde_json::json!({ "path": resolve(folder) });
+        if let Some(p) = pattern {
+            a["pattern"] = p.into();
+        }
+        if recursive {
+            a["depth"] = 5.into();
+        }
+        a
+    } else {
+        let Some(t) = target else {
+            return Some(Err(anyhow!("{name}: give the file to read")));
+        };
+        serde_json::json!({ "path": resolve(t) })
+    };
+    let tool = crate::tools::catalog::get(tool)?;
+    let (ok, out) = crate::tools::run(ctx, tool, &args);
+    Some(if ok {
+        Ok(out)
+    } else {
+        Err(anyhow!("{}", out.trim_start_matches("Error: ")))
+    })
+}
+
+/// `mv a b`, `move a b dir/`, `cp -r src dst`: files or folders, inside the write folder only.
+/// The last path is the destination; it is a folder to put them in when it already is one,
+/// ends in a slash, or there are several sources.
+fn move_or_copy(
+    ctx: &Ctx,
+    name: &str,
+    is_move: bool,
+    rest: &[String],
+    resolve: &dyn Fn(&str) -> String,
+) -> Result<String> {
+    // PowerShell's `-Destination x` / `-Path x` name what is otherwise positional.
+    let paths: Vec<&str> = rest
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !(w.starts_with('-') || (w.starts_with('/') && w.len() <= 3)))
+        .collect();
+    let [sources @ .., dest] = paths.as_slice() else {
+        bail!("{name}: give the source and the destination");
+    };
+    if sources.is_empty() {
+        bail!("{name}: give the source and the destination");
+    }
+    let dest_raw = *dest;
+    let dest = ctx.writable(&resolve(dest_raw))?;
+    let into_dir = dest.is_dir() || dest_raw.ends_with(['/', '\\']) || sources.len() > 1;
+    if into_dir {
+        std::fs::create_dir_all(&dest)?;
+    }
+    let mut done = Vec::new();
+    for s in sources {
+        let src = if is_move {
+            ctx.writable(&resolve(s))?
+        } else {
+            ctx.readable(&resolve(s))?
+        };
+        if !src.exists() {
+            bail!("{name}: {} does not exist", src.display());
+        }
+        let target = if into_dir {
+            dest.join(
+                src.file_name()
+                    .ok_or_else(|| anyhow!("{name}: bad source {s}"))?,
+            )
+        } else {
+            dest.clone()
+        };
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if is_move {
+            if std::fs::rename(&src, &target).is_err() {
+                // Across drives: copy, then remove the original.
+                copy_any(&src, &target)?;
+                if src.is_dir() {
+                    std::fs::remove_dir_all(&src)?;
+                } else {
+                    std::fs::remove_file(&src)?;
+                }
+            }
+        } else {
+            copy_any(&src, &target)?;
+        }
+        done.push(format!("{} → {}", src.display(), target.display()));
+    }
+    Ok(format!(
+        "{} {}:\n{}",
+        if is_move { "Moved" } else { "Copied" },
+        done.len(),
+        done.join("\n")
+    ))
+}
+
+/// Copy a file, or a folder with everything in it.
+fn copy_any(src: &Path, dst: &Path) -> Result<()> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst)?;
+        for e in std::fs::read_dir(src)? {
+            let e = e?;
+            copy_any(&e.path(), &dst.join(e.file_name()))?;
+        }
+    } else {
+        std::fs::copy(src, dst)?;
+    }
+    Ok(())
 }
 
 /// The program's name without folder or extension, lower-case ("mvn" for "C:\…\mvn.cmd").
@@ -259,6 +453,9 @@ fn run_command(ctx: &Ctx, a: &Args) -> Result<String> {
     let allowed = &ctx.policy.commands;
     let name = program_name(prog);
     if !allowed.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+        if let Some(out) = file_command(ctx, &name, &words[1..], &dir) {
+            return out;
+        }
         if SHELLS.contains(&name.as_str()) {
             bail!("{}", shell_refusal(&name, &words[1..]));
         }
@@ -413,6 +610,44 @@ mod tests {
         assert_eq!(program_name(r"C:\tools\maven\bin\mvn.cmd"), "mvn");
         assert_eq!(program_name("./gradlew"), "gradlew");
         assert!(keep_ends(&"x".repeat(100), 20).contains("[80 characters left out]"));
+    }
+
+    #[test]
+    fn ls_and_cat_use_the_file_tools() {
+        let ctx = Ctx::test();
+        let dir = work_dir(&ctx, None).unwrap();
+        for d in ["probe_dir", "probe_dir2"] {
+            let _ = std::fs::remove_dir_all(dir.join(d));
+        }
+        std::fs::write(dir.join("ls_probe.txt"), "hello probe").unwrap();
+        let run = |c: &str| run_command(&ctx, &Args::of(serde_json::json!({ "command": c })));
+        for c in ["ls", "ls -la", "dir", "Get-ChildItem", "ls *.txt"] {
+            assert!(run(c).unwrap().contains("ls_probe.txt"), "{c}");
+        }
+        assert!(run("cat ls_probe.txt").unwrap().contains("hello probe"));
+        assert!(run("type ls_probe.txt").unwrap().contains("hello probe"));
+        assert!(run("cat").is_err());
+        assert!(run("mkdir -p probe_dir/a probe_dir/b").is_ok());
+        assert!(dir.join("probe_dir/b").is_dir());
+        assert!(
+            run("find . -name \"ls_probe.*\"")
+                .unwrap()
+                .contains("ls_probe.txt")
+        );
+        // copy, then move into a folder, then rename
+        run("cp ls_probe.txt probe_copy.txt").unwrap();
+        assert!(dir.join("probe_copy.txt").is_file() && dir.join("ls_probe.txt").is_file());
+        run("move probe_copy.txt probe_dir\\a\\").unwrap();
+        assert!(dir.join("probe_dir/a/probe_copy.txt").is_file());
+        assert!(!dir.join("probe_copy.txt").exists());
+        run("mv probe_dir/a/probe_copy.txt probe_dir/b/renamed.txt").unwrap();
+        assert!(dir.join("probe_dir/b/renamed.txt").is_file());
+        run("cp -r probe_dir probe_dir2").unwrap();
+        assert!(dir.join("probe_dir2/b/renamed.txt").is_file());
+        assert!(run("mv nothing_here.txt x.txt").is_err());
+        assert!(run("mv ls_probe.txt").is_err());
+        let _ = std::fs::remove_dir_all(dir.join("probe_dir"));
+        let _ = std::fs::remove_dir_all(dir.join("probe_dir2"));
     }
 
     #[test]

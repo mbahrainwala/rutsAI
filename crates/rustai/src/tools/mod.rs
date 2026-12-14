@@ -220,9 +220,25 @@ pub fn run(ctx: &Ctx, tool: &Tool, args: &Value) -> (bool, String) {
         Err(e) => return (false, format!("Error: {e}")),
     };
     if let Some(missing) = tool.params.iter().find(|p| p.required && !args.has(p.name)) {
+        let required: Vec<&str> = tool
+            .params
+            .iter()
+            .filter(|p| p.required)
+            .map(|p| p.name)
+            .collect();
         return (
             false,
-            format!("Error: missing required parameter '{}'", missing.name),
+            format!(
+                "Error: missing required parameter '{}' ({} needs {}){}",
+                missing.name,
+                tool.name,
+                required.join(", "),
+                if args.is_empty() {
+                    "; the call arrived with no arguments, so they may not have been valid JSON"
+                } else {
+                    ""
+                }
+            ),
         );
     }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (tool.run)(ctx, &args))) {

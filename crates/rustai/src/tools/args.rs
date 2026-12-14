@@ -37,6 +37,10 @@ impl Args {
         })
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn has(&self, name: &str) -> bool {
         match self.get(name) {
             None => false,

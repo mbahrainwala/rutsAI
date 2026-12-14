@@ -1203,7 +1203,7 @@ api_key = "rai_..."         # optional; set with `rustai api-key`. Required by /
 [tools]                     # see "5c. Built-in tools"
 enabled = true
 max_tools = 6               # tool definitions sent per message (~60–150 prompt tokens each)
-max_rounds = 8              # tool rounds per answer
+max_rounds = 100            # tool rounds per answer (coding tasks need many)
 max_result_chars = 16000    # longer tool output is cut before the model sees it
 network = true              # web search, fetch, Wikipedia, stocks, HTTP
 allow_private_network = false

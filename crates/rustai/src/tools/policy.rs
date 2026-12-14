@@ -105,7 +105,7 @@ impl Policy {
             write_dir,
             deny_dirs: vec![data_dir.to_path_buf()],
             max_tools: c.max_tools.clamp(1, 32),
-            max_rounds: c.max_rounds.clamp(1, 20),
+            max_rounds: c.max_rounds.clamp(1, 500),
             max_result_chars: c.max_result_chars.max(500),
             run_commands: c.run_commands,
             commands: c.commands.clone().unwrap_or_else(|| {

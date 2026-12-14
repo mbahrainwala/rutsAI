@@ -490,8 +490,15 @@ fn run(
         }
         tracing::debug!(round, finish = %stats.finish_reason, chars = raw.len(), "raw model output:\n{raw}");
         let (text, calls) = parse::extract(&raw);
-        if calls.is_empty() {
-            let tail = filter.finish(false);
+        // Out of tool rounds but the model still calls tools: stop rather than run them.
+        let out_of_rounds = !calls.is_empty() && client_tools.is_none() && round == max_rounds;
+        if out_of_rounds {
+            let _ = tx.send(Event::Status(format!(
+                "stopped after {max_rounds} tool rounds (tools.max_rounds in config.toml)"
+            )));
+        }
+        if calls.is_empty() || out_of_rounds {
+            let tail = filter.finish(out_of_rounds);
             if !tail.is_empty() {
                 if sep_pending {
                     let _ = tx.send(Event::Token("\n\n".into()));
@@ -535,7 +542,22 @@ fn run(
             }
             let _ = tx.send(Event::ToolCall(call.clone()));
             let t0 = Instant::now();
+            // The reply hit the token limit inside this call: its arguments are incomplete
+            // (half a file), so don't run it; tell the model how to fit it in.
+            let cut_off =
+                stats.finish_reason == "length" && calls.last().is_some_and(|c| c.id == call.id);
             let (ok, output) = match catalog::get(&call.function.name) {
+                Some(_) if cut_off => (
+                    false,
+                    format!(
+                        "Error: this {} call was cut off: the reply reached the limit of {} tokens \
+                         before the call was complete, so it was not run. Send less per call: \
+                         write a long file in parts (write_text_file with the first part, then \
+                         more write_text_file calls with append=true), or change it piece by \
+                         piece with edit_file.",
+                        call.function.name, params.max_new_tokens
+                    ),
+                ),
                 Some(tool) => {
                     if tool.name == catalog::FIND_TOOLS {
                         let q = call
@@ -601,6 +623,11 @@ fn run(
             "tool round done"
         );
     }
+    // Every round ran tools (client tools have no last-round cut): end the turn properly.
+    let _ = tx.send(Event::Status(format!(
+        "stopped after {max_rounds} tool rounds (tools.max_rounds in config.toml)"
+    )));
+    let _ = tx.send(Event::Done(totals.stats("stop")));
 }
 
 #[cfg(test)]
