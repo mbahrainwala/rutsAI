@@ -166,11 +166,33 @@ fn estimate(messages: &[ChatMessage], tools: &Value) -> usize {
             session::estimate_tokens(m)
                 + m.tool_calls
                     .iter()
-                    .map(|c| c.function.arguments.to_string().len() / 3 + 10)
+                    .map(|c| session::text_tokens(&c.function.arguments.to_string()) + 10)
                     .sum::<usize>()
         })
         .sum::<usize>()
-        + tools.to_string().len() / 3
+        + session::text_tokens(&tools.to_string())
+}
+
+/// Halve the longest tool result in `messages` (after the llama.cpp server said the prompt was
+/// too long). False if none is long enough to be worth cutting.
+fn shrink_largest_tool_result(messages: &mut [ChatMessage]) -> bool {
+    let Some(m) = messages
+        .iter_mut()
+        .filter(|m| m.role == "tool")
+        .max_by_key(|m| m.content.len())
+        .filter(|m| m.content.chars().count() > 400)
+    else {
+        return false;
+    };
+    let keep = m.content.chars().count() / 2;
+    m.content = truncate(&m.content, keep);
+    true
+}
+
+/// llama-server's answer when the prompt doesn't fit its context window.
+fn is_context_overflow(e: &str) -> bool {
+    e.contains("exceeds the available context size")
+        || e.contains("context size") && e.contains("exceed")
 }
 
 /// How one guarded generation ended.
@@ -181,6 +203,8 @@ enum Round {
     Tripped(GenStats, Trip, bool),
     /// An error was already sent.
     Failed,
+    /// The prompt didn't fit the context window (nothing sent yet): shrink it and retry.
+    Overflow(String),
 }
 
 /// Run one generation, sending tokens to `out` (false = client gone) and other events to
@@ -242,6 +266,7 @@ fn generate_guarded(
                     _ => Round::Done(s),
                 };
             }
+            Event::Error(e) if is_context_overflow(&e) => return Round::Overflow(e),
             Event::Error(e) => {
                 let _ = tx.send(Event::Error(e));
                 return Round::Failed;
@@ -436,6 +461,13 @@ fn run(
                         return;
                     }
                     Round::Failed => return,
+                    Round::Overflow(e) => {
+                        if shrink_largest_tool_result(&mut messages) {
+                            continue;
+                        }
+                        let _ = tx.send(Event::Error(e));
+                        return;
+                    }
                     Round::Tripped(s, trip, saw_think) => {
                         totals.add(&s);
                         if retried || cancel.load(Ordering::Relaxed) {
@@ -510,6 +542,15 @@ fn run(
             ) {
                 Round::Done(s) => break s,
                 Round::Failed => return,
+                Round::Overflow(e) => {
+                    // The estimate was short: cut the biggest tool result and try again.
+                    if shrink_largest_tool_result(&mut messages) {
+                        tracing::info!("prompt over the context window; shortened a tool result");
+                        continue;
+                    }
+                    let _ = tx.send(Event::Error(e));
+                    return;
+                }
                 Round::Tripped(s, trip, saw_think) => {
                     totals.add(&s);
                     if retried || cancel.load(Ordering::Relaxed) {
@@ -626,7 +667,12 @@ fn run(
             tracing::info!(tool = %call.function.name, ok, ms = t0.elapsed().as_millis() as u64, chars = output.len(), "tool call");
             // Fit the result into what's left of the prompt window.
             let used = estimate(&messages, &definitions(&active));
-            let room_chars = prompt_budget.saturating_sub(used + 300) * 3;
+            // Characters that fit, at this output's own characters-per-token (number-heavy
+            // documents take far more tokens per character than prose).
+            let room_tokens = prompt_budget.saturating_sub(used + 300);
+            let out_tokens = session::text_tokens(&output).max(1);
+            let room_chars = (room_tokens as u128 * output.chars().count().max(1) as u128
+                / out_tokens as u128) as usize;
             // A tool call asking for more (read_file maxChars=40000) may go past the usual cap,
             // as far as the window allows.
             let asked = call

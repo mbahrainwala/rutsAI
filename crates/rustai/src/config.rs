@@ -35,6 +35,10 @@ pub struct GpuConfig {
     /// Conversation-history budget (tokens) for GGUF models on a discrete GPU. 0 = automatic:
     /// as long as the model was trained for and the GPU's memory holds.
     pub ctx_size: u32,
+    /// How llama.cpp stores the context (KV cache) of GGUF models: "q8_0" (default) takes half
+    /// the memory of "f16" with almost no loss, so the automatic window is about twice as long;
+    /// "q4_0" a quarter, with some loss; "f16" full precision.
+    pub kv_cache_type: String,
 }
 
 impl Default for GpuConfig {
@@ -43,6 +47,20 @@ impl Default for GpuConfig {
             backend: "auto".into(),
             llama_server: None,
             ctx_size: 0,
+            kv_cache_type: "q8_0".into(),
+        }
+    }
+}
+
+impl GpuConfig {
+    /// The KV cache type to ask llama.cpp for (`None`: its default, f16), and the bytes it
+    /// takes per value as a fraction of f16's (numerator, denominator).
+    pub fn kv_cache(&self) -> (Option<&'static str>, u64, u64) {
+        match self.kv_cache_type.trim().to_lowercase().as_str() {
+            "q8_0" | "q8" | "" => (Some("q8_0"), 17, 32),
+            "q4_0" | "q4" => (Some("q4_0"), 9, 32),
+            "q5_0" | "q5" => (Some("q5_0"), 11, 32),
+            _ => (None, 1, 1),
         }
     }
 }

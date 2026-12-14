@@ -28,9 +28,20 @@ pub const AGENTS: &[Agent] = &[
             "w-2",
             "w2",
             "1099",
+            "t1",
+            "t3",
             "t4",
             "t4a",
             "t5",
+            "noa",
+            "notice of assessment",
+            "donation",
+            "donations",
+            "charitable",
+            "tax documents",
+            "tax slips",
+            "tax receipt",
+            "tax receipts",
             "slip",
             "slips",
             "deduction",
@@ -331,17 +342,19 @@ pub fn pick_for(name: &str) -> Pick {
 pub fn route(text: &str) -> Option<&'static Agent> {
     let lower = text.to_lowercase();
     let words: Vec<&str> = lower
-        .split(|c: char| !(c.is_alphanumeric() || matches!(c, '-' | '&' | '/')))
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect();
+    // Plain words must match a whole word ("cv" not in "csv"); phrases and keywords with
+    // symbols ("p/e", "w-2", "s&p") match anywhere.
     let hits = |a: &Agent| {
         a.keywords
             .iter()
             .filter(|k| {
-                if k.contains(' ') {
-                    lower.contains(*k)
-                } else {
+                if k.chars().all(char::is_alphanumeric) {
                     words.iter().any(|w| w == *k)
+                } else {
+                    lower.contains(*k)
                 }
             })
             .count()
@@ -388,6 +401,14 @@ mod tests {
         assert_eq!(r("proofread my cover letter"), Some("writer"));
         assert_eq!(r("help with my algebra homework"), Some("tutor"));
         assert_eq!(r("what's the weather in Paris?"), None);
+        assert_eq!(
+            r(
+                "go through my 2025 tax documents: employment income, investment income \
+               (T3/T5/dividends), RRSP contributions and charitable donations"
+            ),
+            Some("accountant")
+        );
+        assert_eq!(r("what is the p/e of the s&p 500"), Some("stock-analyst"));
         assert_eq!(r("write a java program that prints a cube"), None);
         // A follow-up keeps the agent of the message before it.
         assert_eq!(

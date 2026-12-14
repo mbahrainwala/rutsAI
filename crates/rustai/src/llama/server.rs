@@ -32,6 +32,8 @@ pub struct LlamaTarget {
     /// reading images slower.
     pub mmproj_on_gpu: bool,
     pub ctx: u32,
+    /// KV cache type ("q8_0", …); `None`: llama.cpp's default (f16).
+    pub kv_cache: Option<&'static str>,
     pub threads: u32,
     pub draft: Option<LlamaDraft>,
     /// Server output goes here (for diagnosing load failures).
@@ -83,6 +85,17 @@ impl LlamaServer {
             ]),
             None => cmd.args(["--device", "none", "-ngl", "0"]),
         };
+        if let Some(kv) = t.kv_cache {
+            // A quantized V cache needs flash attention.
+            cmd.args([
+                "--cache-type-k",
+                kv,
+                "--cache-type-v",
+                kv,
+                "--flash-attn",
+                "on",
+            ]);
+        }
         if let Some(mm) = &t.mmproj {
             cmd.arg("--mmproj").arg(mm);
             if t.gpu.is_none() || !t.mmproj_on_gpu {

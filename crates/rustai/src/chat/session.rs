@@ -11,7 +11,22 @@ const CHARS_PER_TOKEN: usize = 3;
 const TEMPLATE_OVERHEAD_PER_MSG: usize = 8;
 
 pub fn estimate_tokens(m: &ChatMessage) -> usize {
-    m.content.chars().count().div_ceil(CHARS_PER_TOKEN) + TEMPLATE_OVERHEAD_PER_MSG
+    text_tokens(&m.content) + TEMPLATE_OVERHEAD_PER_MSG
+}
+
+/// Tokens `s` likely takes. Digits and non-ASCII characters count one each (Qwen and Llama
+/// tokenizers split numbers digit by digit, so tax forms and statements run far above the
+/// usual ~3.5 characters a token); other text [`CHARS_PER_TOKEN`].
+pub fn text_tokens(s: &str) -> usize {
+    let (mut single, mut other) = (0usize, 0usize);
+    for c in s.chars() {
+        if c.is_ascii_digit() || !c.is_ascii() {
+            single += 1;
+        } else {
+            other += 1;
+        }
+    }
+    single + other.div_ceil(CHARS_PER_TOKEN)
 }
 
 /// Build the prompt messages.

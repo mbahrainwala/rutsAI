@@ -179,17 +179,9 @@ impl App {
             bail!("'{}' has no GGUF weights recorded; pull it again", model.id);
         };
         let gpu = (model.device == Device::Dgpu).then(|| r.device.id.clone());
-        // GPU memory: the weights alone (the folder also holds the vision projector).
-        let mmproj_bytes = model
-            .mmproj
-            .as_ref()
-            .and_then(|m| std::fs::metadata(model.path.join(m)).ok())
-            .map_or(0, |m| m.len());
-        let weights_need = models::gguf_gpu_bytes(model.size_bytes.saturating_sub(mmproj_bytes));
-        let all_layers = gpu.is_some() && weights_need <= r.device.total_bytes;
-        let mmproj_on_gpu = all_layers
-            && weights_need + mmproj_bytes + mmproj_bytes / 10 + 1_000_000_000
-                <= r.device.total_bytes;
+        let fit = gguf_gpu_fit(model, r.device.total_bytes);
+        let all_layers = gpu.is_some() && fit.all_layers;
+        let mmproj_on_gpu = all_layers && fit.mmproj_on_gpu;
         let mut notes = Vec::new();
         let mut draft = None;
         let mut draft_label = None;
@@ -257,6 +249,7 @@ impl App {
                 all_layers,
                 mmproj_on_gpu,
                 ctx,
+                kv_cache: self.config.gpu.kv_cache().0,
                 threads: self.config.cpu_igpu.cpu_threads(),
                 draft,
                 log: self
@@ -512,7 +505,13 @@ impl App {
 
     fn auto_window(&self, model: &ModelEntry) -> usize {
         use models::context;
-        let shape = context::shape(model);
+        let mut shape = context::shape(model);
+        let gguf = model.format == models::registry::ModelFormat::Gguf;
+        if gguf {
+            // llama.cpp stores the cache quantized (see `gpu.kv_cache_type`).
+            let (_, num, den) = self.config.gpu.kv_cache();
+            shape.kv_bytes_per_token = (shape.kv_bytes_per_token * num / den).max(1);
+        }
         // A draft model loads next to the main one.
         let draft_bytes = model
             .draft
@@ -522,21 +521,23 @@ impl App {
             .filter(|_| model.draft.as_deref() != Some(model.id.as_str()))
             .map_or(0, |b| b + b / 5);
         let ram = || context::ram_for_kv(models::total_ram(), model.size_bytes + draft_bytes);
-        let memory = if model.format == models::registry::ModelFormat::Gguf
-            && model.device == Device::Dgpu
-        {
+        let memory = if gguf && model.device == Device::Dgpu {
             let log = |s: &str| tracing::info!("{s}");
             let quiet = models::Progress {
                 log: &log,
                 interactive: false,
             };
             match self.llama(quiet) {
-                // All layers on the GPU: so is the KV cache. Otherwise llama.cpp splits the
-                // layers, and their cache, between GPU and CPU: size it by system RAM.
-                Some(r) if models::gguf_gpu_bytes(model.size_bytes) <= r.device.total_bytes => {
-                    context::vram_for_kv(r.device.total_bytes, model.size_bytes)
-                }
-                _ => ram(),
+                // All layers on the GPU: so is the KV cache, next to the weights (and the vision
+                // projector, when it goes there too). Otherwise llama.cpp splits the layers,
+                // and their cache, between GPU and CPU: size it by system RAM.
+                Some(r) => match gguf_gpu_fit(model, r.device.total_bytes) {
+                    f if f.all_layers => {
+                        context::vram_for_kv(r.device.total_bytes, r.device.free_bytes, f.on_gpu)
+                    }
+                    _ => ram(),
+                },
+                None => ram(),
             }
         } else {
             ram()
@@ -787,6 +788,35 @@ impl App {
             )?;
         }
         Ok(())
+    }
+}
+
+/// How a GGUF model's files are placed on a GPU of `total` bytes.
+struct GpuFit {
+    /// Every layer fits on the GPU.
+    all_layers: bool,
+    /// The vision projector fits there too, with room to spare.
+    mmproj_on_gpu: bool,
+    /// Bytes of model files on the GPU.
+    on_gpu: u64,
+}
+
+fn gguf_gpu_fit(model: &ModelEntry, total: u64) -> GpuFit {
+    // The folder's size counts the vision projector, which may stay on the CPU.
+    let mmproj = model
+        .mmproj
+        .as_ref()
+        .and_then(|m| std::fs::metadata(model.path.join(m)).ok())
+        .map_or(0, |m| m.len());
+    let weights = model.size_bytes.saturating_sub(mmproj);
+    let need = models::gguf_gpu_bytes(weights);
+    let all_layers = need <= total;
+    // On an 8 GB card the projector pushed the model into shared memory (55 → 40 tok/s).
+    let mmproj_on_gpu = all_layers && need + mmproj + mmproj / 10 + 1_000_000_000 <= total;
+    GpuFit {
+        all_layers,
+        mmproj_on_gpu,
+        on_gpu: weights + if mmproj_on_gpu { mmproj } else { 0 },
     }
 }
 

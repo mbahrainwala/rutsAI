@@ -149,12 +149,15 @@ pub fn ram_for_kv(total_ram: u64, weights: u64) -> u64 {
     total_ram.saturating_sub(weights).saturating_sub(reserve)
 }
 
-/// Memory the KV cache may take on a GPU with `total` bytes holding `weights` bytes of weights
-/// (plus the vision projector, if it's there): 5% headroom and ~800 MB for compute buffers.
-pub fn vram_for_kv(total: u64, weights: u64) -> u64 {
-    (total - total / 20)
+/// Memory the KV cache may take on a GPU with `total` bytes, `free` of them free before the model
+/// loads (Windows, the desktop and other apps hold the rest), next to `weights` bytes of model
+/// files: what's left after the weights, llama.cpp's compute buffers and a margin (1 GB). Going
+/// past free memory doesn't fail on Windows: the driver moves the overflow to shared system
+/// memory, and the model runs at a tenth of its speed (52 → 7 tok/s on an 8 GB card).
+pub fn vram_for_kv(total: u64, free: u64, weights: u64) -> u64 {
+    free.min(total - total / 20)
         .saturating_sub(weights)
-        .saturating_sub(800_000_000)
+        .saturating_sub(1_000_000_000)
 }
 
 #[cfg(test)]
@@ -208,6 +211,12 @@ mod tests {
     #[test]
     fn reserves() {
         assert_eq!(ram_for_kv(32_000_000_000, 16_000_000_000), 9_600_000_000);
-        assert_eq!(vram_for_kv(8_000_000_000, 10_000_000_000), 0);
+        assert_eq!(vram_for_kv(8_000_000_000, 8_000_000_000, 10_000_000_000), 0);
+        // An 8 GB card with 7.3 GB free and 5.7 GB of weights: what's free counts, not the size.
+        let mib = 1u64 << 20;
+        assert_eq!(
+            vram_for_kv(8151 * mib, 6990 * mib, 5_700_000_000),
+            6990 * mib - 5_700_000_000 - 1_000_000_000
+        );
     }
 }
