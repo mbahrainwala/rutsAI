@@ -405,6 +405,11 @@ impl StreamFilter {
         out
     }
 
+    /// Whether a call marker was seen (and everything from it on hidden).
+    pub fn in_call(&self) -> bool {
+        self.in_call
+    }
+
     /// End of output: the held-back text, unless it turned out to be a tool call.
     pub fn finish(&mut self, had_calls: bool) -> String {
         if had_calls || self.in_call {

@@ -380,11 +380,20 @@ fn run(
         ToolMode::Builtin(scope) => (Some(kit.ctx(scope)), None),
         ToolMode::Client(v) => (None, Some(v)),
         ToolMode::Off => {
-            // Plain generation: pass the reply through, watching for loops.
+            // Plain generation: pass the reply through, watching for loops. After a conversation
+            // with tool calls (the coding agent's last step, which offers no tools) a model may
+            // still write call markup out of habit: hide it rather than show it as the answer.
+            let used_tools = messages
+                .iter()
+                .any(|m| !m.tool_calls.is_empty() || m.role == "tool");
             let mut totals = Totals::default();
             let mut retried = false;
             loop {
-                let mut out = |t: String| tx.send(Event::Token(t)).is_ok();
+                let mut filter = StreamFilter::new();
+                let mut out = |t: String| {
+                    let visible = if used_tools { filter.push(&t) } else { t };
+                    visible.is_empty() || tx.send(Event::Token(visible)).is_ok()
+                };
                 let r = generate_guarded(
                     engine,
                     &target,
@@ -400,6 +409,19 @@ fn run(
                 match r {
                     Round::Done(s) => {
                         totals.add(&s);
+                        if used_tools {
+                            let hid_call = filter.in_call();
+                            let tail = filter.finish(false);
+                            if !tail.is_empty() {
+                                let _ = tx.send(Event::Token(tail));
+                            }
+                            if hid_call {
+                                let _ = tx.send(Event::Status(
+                                    "(left out a tool call: no tools are offered on this step)"
+                                        .into(),
+                                ));
+                            }
+                        }
                         let _ = tx.send(Event::Done(totals.stats(&s.finish_reason)));
                         return;
                     }
