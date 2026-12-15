@@ -287,7 +287,30 @@ fn extract_one(
     let mut doc = parse_doc(&answer)
         .ok_or_else(|| anyhow::anyhow!("the model's answer was not the JSON asked for"))?;
     unglue_box_numbers(&mut doc, text);
+    flag_box_numbers(&mut doc);
     Ok(doc)
+}
+
+/// Slips whose layout confuses the model come back with box numbers as the amounts ("Union
+/// dues: 44", "Pension adjustment: 52"). Several whole numbers under 100 among the amounts mark
+/// the document as one to check by hand, instead of letting them into the totals.
+fn flag_box_numbers(doc: &mut Doc) {
+    let small = doc
+        .amounts
+        .iter()
+        .filter(|(_, a)| a.fract() == 0.0 && (1.0..100.0).contains(a))
+        .count();
+    if small >= 3 && small * 2 >= doc.amounts.len() {
+        doc.amounts
+            .retain(|(_, a)| !(a.fract() == 0.0 && (1.0..100.0).contains(a)));
+        let warn = "LAYOUT NOT READ: most amounts were box numbers, not dollar values; read_file \
+                    this document and take its figures from there";
+        doc.notes = if doc.notes.is_empty() {
+            warn.to_string()
+        } else {
+            format!("{warn}. {}", doc.notes)
+        };
+    }
 }
 
 /// Undo a box number the model joined to its amount. Slips print "22 8321.39" (box 22, $8,321.39)
@@ -508,6 +531,37 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_box_numbers_as_amounts() {
+        let mut d = Doc {
+            amounts: vec![
+                ("Union dues".into(), 44.0),
+                ("RPP contributions".into(), 20.0),
+                ("Pension adjustment".into(), 52.0),
+                ("Employment income".into(), 60962.90),
+            ],
+            ..Default::default()
+        };
+        flag_box_numbers(&mut d);
+        assert_eq!(d.amounts, vec![("Employment income".into(), 60962.90)]);
+        assert!(d.notes.starts_with("LAYOUT NOT READ"));
+        // A few round amounts among many real ones are left alone.
+        let mut ok = Doc {
+            amounts: vec![
+                ("Fee".into(), 25.0),
+                ("Tip".into(), 10.0),
+                ("Gift".into(), 50.0),
+                ("A".into(), 120.5),
+                ("B".into(), 300.0),
+                ("C".into(), 1200.0),
+                ("D".into(), 99.99),
+            ],
+            ..Default::default()
+        };
+        flag_box_numbers(&mut ok);
+        assert_eq!(ok.amounts.len(), 7);
+    }
 
     #[test]
     fn unglues_box_numbers() {
