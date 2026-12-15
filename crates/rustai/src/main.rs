@@ -2,6 +2,7 @@
 
 mod app;
 mod chat;
+mod child_guard;
 mod code;
 mod config;
 mod device;

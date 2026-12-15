@@ -130,6 +130,8 @@ impl LlamaServer {
         let child = cmd
             .spawn()
             .with_context(|| format!("starting {}", t.exe.display()))?;
+        // Ends with rustAI even when rustAI is killed instead of exiting.
+        crate::child_guard::tie(&child);
         let mut server = Self {
             child,
             base: format!("http://127.0.0.1:{port}"),
