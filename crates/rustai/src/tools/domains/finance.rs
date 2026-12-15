@@ -92,18 +92,27 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "finance_retirement_calculator",
             group: "finance",
-            description: "Retirement projection: savings at retirement (nominal and in today's money), 4% rule income, and 5-year milestones.",
+            description: "Retirement projection: savings at retirement (nominal and in today's money), 4% rule income, and 5-year milestones. Give target_annual_income to get the monthly saving needed to reach it; quote its income figures rather than recomputing them.",
             keywords: "retirement savings 401k pension nest egg 4% rule inflation projection contribution",
             params: vec![
                 req("current_age", Ty::Int, "current age"),
                 req("retirement_age", Ty::Int, "target retirement age"),
                 req("current_savings", Ty::Num, "savings today"),
-                req("monthly_contribution", Ty::Num, "monthly contribution"),
+                opt(
+                    "monthly_contribution",
+                    Ty::Num,
+                    "monthly contribution (default 0; omit to solve for it with target_annual_income)",
+                ),
                 req("annual_return_rate", Ty::Num, "expected return in percent"),
                 opt(
                     "inflation_rate",
                     Ty::Num,
                     "inflation in percent (default 2.5)",
+                ),
+                opt(
+                    "target_annual_income",
+                    Ty::Num,
+                    "retirement income wanted per year from savings, in today's money: the tool works out the monthly saving that reaches it (4% rule)",
                 ),
             ],
             access: Access::Pure,
@@ -491,13 +500,26 @@ fn retirement(_: &Ctx, a: &Args) -> Result<String> {
     let age = a.i64("current_age")?;
     let ret = a.i64("retirement_age")?;
     let sav = a.f64("current_savings")?;
-    let pmt = a.f64("monthly_contribution")?;
     let rate = a.f64("annual_return_rate")?;
     let infl = a.opt_f64("inflation_rate")?.unwrap_or(2.5);
+    let target = a.opt_f64("target_annual_income")?.filter(|t| *t > 0.0);
+    let i = rate / 100.0 / 12.0;
+    let grow = |m: f64| (1.0 + i).powf(m);
+    let annuity = |m: f64| if i == 0.0 { m } else { (grow(m) - 1.0) / i };
+    // The monthly saving that reaches the target: nest egg = income / 4%, in money of that year.
+    let needed = target.map(|t| {
+        let m = ((ret - age) * 12) as f64;
+        let egg = t * (1.0 + infl / 100.0).powi((ret - age) as i32) / 0.04;
+        (egg, ((egg - sav * grow(m)) / annuity(m)).max(0.0))
+    });
+    let pmt = match (a.opt_f64("monthly_contribution")?, needed) {
+        (Some(p), _) => p,
+        (None, Some((_, p))) => p,
+        (None, None) => 0.0,
+    };
     if age < 0 || ret <= age || ret - age > 100 || sav < 0.0 || pmt < 0.0 {
         bail!("need 0 ≤ current age < retirement age (within 100 years) and non-negative savings");
     }
-    let i = rate / 100.0 / 12.0;
     let fv = |years: i64| -> f64 {
         let m = (years * 12) as f64;
         sav * (1.0 + i).powf(m)
@@ -540,6 +562,20 @@ fn retirement(_: &Ctx, a: &Args) -> Result<String> {
             age + y,
             money(fv(y)),
             money(real(fv(y), y))
+        );
+    }
+    if let (Some(t), Some((egg, p))) = (target, needed) {
+        s += &format!(
+            "\nTO REACH {} A YEAR (today's money)\n  Needed at {ret}: {} nominal ({} today's money), by the 4% rule\n  Monthly saving needed: {}{}\n",
+            money(t),
+            money(egg),
+            money(egg / (1.0 + infl / 100.0).powi(yrs as i32)),
+            money(p),
+            if p == 0.0 {
+                " (current savings already get there)"
+            } else {
+                ""
+            }
         );
     }
     s += "\nProjections assume constant returns; real markets vary.";
@@ -603,6 +639,39 @@ mod tests {
 
     fn run(f: fn(&Ctx, &Args) -> Result<String>, v: serde_json::Value) -> String {
         f(&Ctx::test(), &Args::of(v)).unwrap()
+    }
+
+    #[test]
+    fn retirement_solves_for_the_saving() {
+        let r = run(
+            retirement,
+            json!({"current_age": 40, "retirement_age": 60, "current_savings": 65000,
+                   "annual_return_rate": 7, "inflation_rate": 2.5, "target_annual_income": 126000}),
+        );
+        // 126,000 × 1.025^20 / 4% = 5,161,641.79 nominal (checked by hand: 9,404.63 a month). Saving the monthly amount it reports
+        // must project to that same nest egg.
+        let num = |label: &str| -> f64 {
+            let l = r.lines().find(|l| l.contains(label)).unwrap();
+            let v = l.rsplit('$').next().unwrap();
+            v.split_whitespace()
+                .next()
+                .unwrap()
+                .replace(',', "")
+                .parse()
+                .unwrap()
+        };
+        let needed = num("Monthly saving needed:");
+        assert!((needed - 9_404.63).abs() < 0.01, "{r}");
+        assert!(
+            (num("Projected (nominal):") - 5_161_641.79).abs() < 0.01,
+            "{r}"
+        );
+        let s = run(
+            retirement,
+            json!({"current_age": 40, "retirement_age": 60, "current_savings": 5000000,
+                   "annual_return_rate": 7, "target_annual_income": 50000}),
+        );
+        assert!(s.contains("already get there"), "{s}");
     }
 
     #[test]
