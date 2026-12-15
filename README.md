@@ -1144,12 +1144,29 @@ every message, on top of the ones picked for the request.
 | Agent | Does | Tools it always has |
 |---|---|---|
 | `accountant` | Goes through tax documents (slips, statements, receipts, spreadsheets) and sums them, citing each source | `extract_documents` (reads a folder one document at a time, skips duplicate copies, adds up totals per person and box), find/read files, calculate, Excel and Word output |
-| `financial-planner` | Budgets, savings, debt, retirement and big purchases, with stated assumptions | finance calculators, portfolio analysis |
+| `financial-planner` | Budgets, savings, debt, retirement and big purchases, with stated assumptions; reviews a list of the stocks you own and gives recommendations and pitfalls | finance calculators, portfolio review |
 | `stock-analyst` | Stocks, ETFs and portfolios from live data, bull and bear case | quotes, analysis, history, portfolio tools, web search |
 | `researcher` | Answers from web sources, with citations | web research, fetch, Wikipedia, Word output |
 | `data-analyst` | Explores spreadsheets and CSV files with computed statistics | CSV/Excel analysis, statistics, charts |
 | `writer` | Drafts, edits and proofreads letters, reports, resumes | Word documents, text analysis, dictionary |
 | `tutor` | Step-by-step help with math and science | calculator, equation solvers, units, constants |
+
+**Portfolio review.** Give the financial planner your holdings the way you'd write them down, one
+per line, or point it at a brokerage export (CSV or XLSX):
+
+```
+rustai ask "Here are my stocks, what do you recommend and what are the pitfalls?
+AAPL 10 @ 150 TFSA
+TD.TO 200 @ 95 taxable
+XEQT.TO 300 @ 25 RRSP"
+```
+
+`portfolio_suggest` prices them live, converts everything to one currency (CAD when any holding or
+account is Canadian), and checks for pitfalls: single-stock concentration, home bias, US dividends
+in a TFSA/RESP/FHSA (lost withholding tax), losses inside sheltered accounts, tax-loss harvesting
+(with the superficial-loss or wash-sale rule), large taxable gains, fund fees, overlapping funds and
+missing bonds. The planner turns that into a summary, prioritized recommendations and the pitfalls,
+each with what to do about it. Informational only, not financial advice.
 
 Pick one with `rustai chat -p accountant` (or the persona menu in the web UI). Under the default
 `assistant` persona, rustAI picks an agent for each message from its words ("go through my tax

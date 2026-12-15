@@ -9,6 +9,8 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 use super::util::{clip, heading, money};
+
+mod holdings;
 use crate::tools::net::enc;
 use crate::tools::{Access, Args, Ctx, Tool, Ty, fmt_sig, opt, req};
 
@@ -252,34 +254,33 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "portfolio_analyze",
             group: "stocks",
-            description: "Analyze holdings with live prices: value, unrealized P&L, allocation and concentration warnings. Holdings: [{\"symbol\":\"AAPL\",\"shares\":10,\"avgCost\":150}].",
-            keywords: "portfolio holdings profit loss allocation my stocks investments value",
-            params: vec![req(
-                "holdings",
-                Ty::Str,
-                "JSON array of {symbol, shares, avgCost}",
-            )],
+            description: "Analyze the user's holdings with live prices: value in one currency, unrealized P&L, allocation by account and currency, and pitfalls (concentration, home bias, tax by account type). Holdings as a pasted list, one per line (AAPL 10 @ 150 TFSA), JSON, or a CSV/XLSX export via file.",
+            keywords: "portfolio holdings profit loss allocation my stocks investments value tfsa rrsp ira accounts",
+            params: holdings_params(),
             access: Access::Network,
             run: |c, a| portfolio(c, a, false),
         },
         Tool {
             name: "portfolio_suggest",
             group: "stocks",
-            description: "Portfolio review with sector allocation, diversification gaps, valuation of each holding and a risk-profile framework for new money (conservative/moderate/aggressive).",
-            keywords: "portfolio suggest diversify rebalance invest where to invest sectors risk",
-            params: vec![
-                req(
-                    "holdings",
-                    Ty::Str,
-                    "JSON array of {symbol, shares, avgCost}",
-                ),
-                opt("investmentAmount", Ty::Num, "new money to invest (USD)"),
-                opt("riskProfile", Ty::Str, "risk profile (default moderate)").one_of(&[
-                    "conservative",
-                    "moderate",
-                    "aggressive",
-                ]),
-            ],
+            description: "Full review of the user's holdings for recommendations: everything portfolio_analyze gives plus sector allocation, diversification gaps, valuation, fees and fund overlap per holding, pitfalls, and a risk-profile framework for new money (conservative/moderate/aggressive). Holdings as a list, JSON, or file.",
+            keywords: "portfolio suggest recommendations pitfalls review my stocks holdings diversify rebalance invest where to invest sectors risk",
+            params: [
+                holdings_params(),
+                vec![
+                    opt(
+                        "investmentAmount",
+                        Ty::Num,
+                        "new money to invest, in the base currency",
+                    ),
+                    opt("riskProfile", Ty::Str, "risk profile (default moderate)").one_of(&[
+                        "conservative",
+                        "moderate",
+                        "aggressive",
+                    ]),
+                ],
+            ]
+            .concat(),
             access: Access::Network,
             run: |c, a| portfolio(c, a, true),
         },
@@ -625,167 +626,319 @@ const SECTORS: &[&str] = &[
     "Communication Services",
 ];
 
+/// The holdings parameters shared by portfolio_analyze and portfolio_suggest.
+fn holdings_params() -> Vec<crate::tools::Param> {
+    vec![
+        opt(
+            "holdings",
+            Ty::Str,
+            "the positions, one per line: SYMBOL shares [@ avg cost per share] [account: TFSA, RRSP, RESP, FHSA, IRA, 401k, Roth, taxable]; or JSON [{symbol, shares, avgCost, account}]. Canadian listings end in .TO",
+        ),
+        opt(
+            "file",
+            Ty::Str,
+            "a CSV or XLSX export of positions, instead of holdings",
+        ),
+        opt(
+            "baseCurrency",
+            Ty::Str,
+            "currency to report in, e.g. CAD or USD (default: CAD when any holding is Canadian)",
+        ),
+    ]
+}
+
 fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
-    let v: Value = serde_json::from_str(a.str("holdings")?.trim())
-        .map_err(|e| anyhow!("holdings must be a JSON array: {e}"))?;
-    let arr = v
-        .as_array()
-        .ok_or_else(|| anyhow!("holdings must be a JSON array"))?;
-    if arr.is_empty() || arr.len() > 40 {
-        bail!("give 1–40 holdings");
+    let text = match (
+        a.opt_str("holdings").filter(|s| !s.trim().is_empty()),
+        a.opt_str("file").filter(|s| !s.trim().is_empty()),
+    ) {
+        (Some(h), _) => h,
+        (None, Some(f)) => {
+            let p = ctx.readable(&f)?;
+            super::files::read_any(ctx, &p, 400_000)?
+        }
+        (None, None) => bail!(
+            "give holdings (a list such as `AAPL 10 @ 150 TFSA`, one per line, or JSON) or file \
+             (a CSV/XLSX export of your positions)"
+        ),
+    };
+    let hs = holdings::parse(&text)?;
+    let syms: Vec<String> = hs.iter().map(|h| sym(&h.symbol)).collect::<Result<_>>()?;
+    let mut uniq = syms.clone();
+    uniq.sort();
+    uniq.dedup();
+    let qs = quotes(ctx, &uniq)?;
+    let quote = |s: &str| qs.iter().find(|q| q["symbol"].as_str() == Some(s));
+    // Price and currency, with minor units (pence, cents) folded into the main unit.
+    let price_cur = |q: &Value| -> (Option<f64>, String) {
+        let p = q["regularMarketPrice"].as_f64();
+        match q["currency"].as_str().unwrap_or("USD") {
+            "GBp" | "GBX" => (p.map(|x| x / 100.0), "GBP".into()),
+            "ZAc" => (p.map(|x| x / 100.0), "ZAR".into()),
+            "ILA" => (p.map(|x| x / 100.0), "ILS".into()),
+            c => (p, c.to_ascii_uppercase()),
+        }
+    };
+    let base = a
+        .opt_str("baseCurrency")
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| c.len() == 3)
+        .unwrap_or_else(|| {
+            let cad = hs.iter().any(|h| h.account.is_some_and(|x| x.canadian()))
+                || qs.iter().any(|q| price_cur(q).1 == "CAD");
+            if cad { "CAD" } else { "USD" }.to_string()
+        });
+    let mut foreign: Vec<String> = qs
+        .iter()
+        .map(|q| price_cur(q).1)
+        .filter(|c| *c != base)
+        .collect();
+    foreign.sort();
+    foreign.dedup();
+    let fx_syms: Vec<String> = foreign.iter().map(|c| format!("{c}{base}=X")).collect();
+    let mut fxq = if fx_syms.is_empty() {
+        Vec::new()
+    } else {
+        quotes(ctx, &fx_syms).unwrap_or_default()
+    };
+    // A rate the batch quote didn't return: ask the chart API for that pair instead, so a
+    // holding is never dropped from the totals over one failed request.
+    for f in &fx_syms {
+        if !fxq.iter().any(|q| q["symbol"].as_str() == Some(f.as_str()))
+            && let Ok(v) = ctx.http.get_json(&format!(
+                "https://query1.finance.yahoo.com/v8/finance/chart/{}?range=1d&interval=1d",
+                enc(f)
+            ))
+            && let Some(p) = v["chart"]["result"][0]["meta"]["regularMarketPrice"].as_f64()
+        {
+            fxq.push(serde_json::json!({"symbol": f, "regularMarketPrice": p}));
+        }
     }
-    let mut hs: Vec<(String, f64, Option<f64>)> = Vec::new();
-    for h in arr {
-        let s = sym(h["symbol"]
-            .as_str()
-            .or(h["ticker"].as_str())
-            .ok_or_else(|| anyhow!("each holding needs a symbol"))?)?;
-        let shares = h["shares"]
-            .as_f64()
-            .or(h["quantity"].as_f64())
-            .ok_or_else(|| anyhow!("{s}: shares is required"))?;
-        hs.push((
-            s,
-            shares,
-            h["avgCost"]
-                .as_f64()
-                .or(h["avg_cost"].as_f64())
-                .or(h["cost"].as_f64()),
-        ));
-    }
-    let syms: Vec<String> = hs.iter().map(|h| h.0.clone()).collect();
-    let qs = quotes(ctx, &syms)?;
-    let price = |s: &str| {
-        qs.iter()
-            .find(|q| q["symbol"].as_str() == Some(s))
+    let rate = |c: &str| -> Option<f64> {
+        if c == base {
+            return Some(1.0);
+        }
+        let want = format!("{c}{base}=X");
+        fxq.iter()
+            .find(|q| q["symbol"].as_str() == Some(want.as_str()))
             .and_then(|q| q["regularMarketPrice"].as_f64())
     };
-    let total: f64 = hs.iter().filter_map(|h| price(&h.0).map(|p| p * h.1)).sum();
-    if total <= 0.0 {
-        bail!("no prices found for these symbols");
+
+    // Fundamentals per symbol (detailed review only), fetched in parallel.
+    let infos: Vec<(String, Option<Value>)> = if detailed {
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = uniq
+                .iter()
+                .map(|s| {
+                    sc.spawn(move || {
+                        (s.clone(), summary(ctx, s, "assetProfile,summaryDetail,defaultKeyStatistics,financialData,quoteType,fundProfile").ok())
+                    })
+                })
+                .collect();
+            hs.into_iter().filter_map(|h| h.join().ok()).collect()
+        })
+    } else {
+        Vec::new()
+    };
+    let info = |s: &str| infos.iter().find(|i| i.0 == s).and_then(|i| i.1.as_ref());
+
+    let mut priced: Vec<holdings::Priced> = Vec::new();
+    let mut rows = Vec::new();
+    let mut missing = Vec::new();
+    let mut cost_total = 0.0;
+    let mut cost_value = 0.0;
+    for (h, s) in hs.iter().zip(&syms) {
+        let Some(q) = quote(s) else {
+            missing.push(format!("{s} (no quote)"));
+            continue;
+        };
+        let (Some(p), cur) = price_cur(q) else {
+            missing.push(format!("{s} (no price)"));
+            continue;
+        };
+        let Some(fx) = rate(&cur) else {
+            missing.push(format!("{s} (no {cur}→{base} rate)"));
+            continue;
+        };
+        let value = p * h.shares * fx;
+        let gain = h.avg_cost.map(|c| (p - c) * h.shares * fx);
+        let gain_pct = h
+            .avg_cost
+            .filter(|c| *c > 0.0)
+            .map(|c| (p / c - 1.0) * 100.0);
+        if let Some(c) = h.avg_cost {
+            cost_total += c * h.shares * fx;
+            cost_value += value;
+        }
+        let d = info(s);
+        let kind = d
+            .and_then(|d| d["quoteType"]["quoteType"].as_str())
+            .or(q["quoteType"].as_str())
+            .unwrap_or("");
+        let etf = matches!(kind, "ETF" | "MUTUALFUND");
+        let yield_ = q["trailingAnnualDividendYield"]
+            .as_f64()
+            .or_else(|| d.and_then(|d| raw(&d["summaryDetail"]["dividendYield"])))
+            .or_else(|| d.and_then(|d| raw(&d["summaryDetail"]["yield"])));
+        priced.push(holdings::Priced {
+            symbol: s.clone(),
+            currency: cur.clone(),
+            value,
+            gain,
+            gain_pct,
+            account: h.account,
+            etf,
+            dividend_yield: yield_,
+            pe: q["trailingPE"]
+                .as_f64()
+                .or_else(|| d.and_then(|d| raw(&d["summaryDetail"]["trailingPE"]))),
+            beta: d.and_then(|d| {
+                raw(&d["summaryDetail"]["beta"]).or(raw(&d["defaultKeyStatistics"]["beta3Year"]))
+            }),
+            expense_ratio: d.and_then(|d| {
+                raw(&d["fundProfile"]["feesExpensesInvestment"]["annualReportExpenseRatio"])
+                    .or(raw(&d["defaultKeyStatistics"]["annualReportExpenseRatio"]))
+            }),
+            category: d
+                .and_then(|d| d["fundProfile"]["categoryName"].as_str())
+                .filter(|c| !c.is_empty())
+                .map(str::to_string),
+        });
+        rows.push((h, s.clone(), p, cur, value, gain, gain_pct));
     }
+    let total: f64 = rows.iter().map(|r| r.4).sum();
+    if total <= 0.0 {
+        bail!("no prices found for these symbols: {}", missing.join(", "));
+    }
+
     let mut o = heading(if detailed {
         "Portfolio Investment Analysis"
     } else {
         "Portfolio Analysis"
     });
     o += &format!(
-        "{:<8} {:>10} {:>10} {:>12} {:>7} {:>12} {:>8}\n",
-        "Symbol", "Shares", "Price", "Value", "Weight", "P&L", "P&L %"
+        "{:<9} {:<9} {:>10} {:>14} {:>13} {:>7} {:>12} {:>8}\n",
+        "Symbol",
+        "Account",
+        "Shares",
+        "Price",
+        format!("Value {base}"),
+        "Weight",
+        format!("P&L {base}"),
+        "P&L %"
     );
-    let (mut cost_total, mut weights) = (0.0, Vec::new());
-    for (s, sh, avg) in &hs {
-        let Some(p) = price(s) else {
-            o += &format!("{s:<8} (no quote)\n");
-            continue;
-        };
-        let val = p * sh;
-        let w = val / total * 100.0;
-        weights.push((s.clone(), w));
-        let (pl, plp) = match avg {
-            Some(c) => {
-                cost_total += c * sh;
-                (money(val - c * sh), pct((p / c - 1.0) * 100.0))
-            }
-            None => ("n/a".into(), String::new()),
-        };
+    for (h, s, p, cur, value, gain, gain_pct) in &rows {
         o += &format!(
-            "{s:<8} {:>10} {:>10.2} {:>12} {:>6.1}% {:>12} {:>8}\n",
-            fmt_sig(*sh, 8),
-            p,
-            money(val),
-            w,
-            pl,
-            plp
+            "{s:<9} {:<9} {:>10} {:>14} {:>13} {:>6.1}% {:>12} {:>8}\n",
+            h.account.map(|a| a.label()).unwrap_or("—"),
+            fmt_sig(h.shares, 8),
+            format!("{p:.2} {cur}"),
+            money(*value),
+            value / total * 100.0,
+            gain.map(money).unwrap_or_else(|| "n/a".into()),
+            gain_pct.map(pct).unwrap_or_default()
         );
     }
-    o += &format!("\nTotal value: {}", money(total));
+    for m in &missing {
+        o += &format!("{m}\n");
+    }
+    o += &format!("\nTotal value: {} {base}", money(total));
     if cost_total > 0.0 {
         o += &format!(
             "   Cost basis: {}   Unrealized P&L: {} ({})",
             money(cost_total),
-            money(total - cost_total),
-            pct((total / cost_total - 1.0) * 100.0)
+            money(cost_value - cost_total),
+            pct((cost_value / cost_total - 1.0) * 100.0)
         );
     }
     o += "\n";
-    weights.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut warn = Vec::new();
-    for (s, w) in &weights {
-        if *w > 25.0 {
-            warn.push(format!(
-                "{s} is {w:.1}% of the portfolio (single-position risk above 25%)"
-            ));
+    if !foreign.is_empty() {
+        let mut by_cur: BTreeMap<&str, f64> = BTreeMap::new();
+        for r in &rows {
+            *by_cur.entry(r.3.as_str()).or_default() += r.4;
         }
-    }
-    let top3: f64 = weights.iter().take(3).map(|x| x.1).sum();
-    if weights.len() > 3 && top3 > 60.0 {
-        warn.push(format!("top 3 holdings are {top3:.1}% of the portfolio"));
-    }
-    if weights.len() < 5 {
-        warn.push(format!(
-            "only {} positions — consider broader diversification (or a broad index fund)",
-            weights.len()
-        ));
-    }
-    if !warn.is_empty() {
         o += &format!(
-            "\nConcentration warnings:\n{}",
-            warn.iter()
-                .map(|w| format!("  ⚠ {w}\n"))
-                .collect::<String>()
+            "Currency mix: {}   (rates: {}; costs converted at today's rate)\n",
+            by_cur
+                .iter()
+                .map(|(c, v)| format!("{c} {:.0}%", v / total * 100.0))
+                .collect::<Vec<_>>()
+                .join(", "),
+            foreign
+                .iter()
+                .filter_map(|c| rate(c).map(|r| format!("1 {c} = {r:.4} {base}")))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
     }
+    let accounts: BTreeMap<&str, f64> = rows.iter().fold(BTreeMap::new(), |mut m, r| {
+        *m.entry(r.0.account.map(|a| a.label()).unwrap_or("unspecified"))
+            .or_default() += r.4;
+        m
+    });
+    if accounts.len() > 1 {
+        o += &format!(
+            "By account: {}\n",
+            accounts
+                .iter()
+                .map(|(k, v)| format!("{k} {:.0}%", v / total * 100.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+
+    let weight =
+        |s: &str| rows.iter().filter(|r| r.1 == s).map(|r| r.4).sum::<f64>() / total * 100.0;
+    let mut gaps: Vec<&str> = Vec::new();
     if detailed {
-        // Sector + valuation per holding, fetched in parallel.
-        let infos: Vec<(String, Option<Value>)> = std::thread::scope(|sc| {
-            let hs: Vec<_> = syms.iter().map(|s| sc.spawn(move || (s.clone(), summary(ctx, s, "assetProfile,summaryDetail,defaultKeyStatistics,financialData,quoteType").ok()))).collect();
-            hs.into_iter().filter_map(|h| h.join().ok()).collect()
-        });
         let mut sectors: BTreeMap<String, f64> = BTreeMap::new();
         o += "\nHoldings metrics\n";
         o += &format!(
-            "  {:<8} {:<24} {:>7} {:>7} {:>8} {:>6}\n",
-            "Symbol", "Sector", "P/E", "Fwd PE", "Margin", "Beta"
+            "  {:<9} {:<24} {:>7} {:>7} {:>8} {:>6} {:>6} {:>6}\n",
+            "Symbol", "Sector / fund type", "P/E", "Fwd PE", "Margin", "Beta", "Yield", "MER"
         );
-        for (s, info) in &infos {
-            let w = weights
-                .iter()
-                .find(|x| &x.0 == s)
-                .map(|x| x.1)
-                .unwrap_or(0.0);
-            let (sector, pe, fpe, margin, beta) = match info {
-                Some(d) => {
-                    let etf = d["quoteType"]["quoteType"].as_str() == Some("ETF");
-                    (
-                        if etf {
-                            "ETF / fund".to_string()
-                        } else {
-                            d["assetProfile"]["sector"]
-                                .as_str()
-                                .unwrap_or("Unknown")
-                                .to_string()
-                        },
-                        raw(&d["summaryDetail"]["trailingPE"]),
-                        raw(&d["summaryDetail"]["forwardPE"]),
-                        raw(&d["financialData"]["profitMargins"]),
-                        raw(&d["summaryDetail"]["beta"])
-                            .or(raw(&d["defaultKeyStatistics"]["beta3Year"])),
-                    )
-                }
-                None => ("Unknown".into(), None, None, None, None),
+        for s in &uniq {
+            let Some(pr) = priced.iter().find(|p| &p.symbol == s) else {
+                continue;
             };
-            *sectors.entry(sector.clone()).or_default() += w;
+            let d = info(s);
+            let sector = if pr.etf {
+                format!(
+                    "Fund: {}",
+                    pr.category.as_deref().unwrap_or("unknown category")
+                )
+            } else {
+                d.and_then(|d| d["assetProfile"]["sector"].as_str())
+                    .unwrap_or("Unknown")
+                    .to_string()
+            };
+            *sectors
+                .entry(if pr.etf {
+                    "ETF / fund".into()
+                } else {
+                    sector.clone()
+                })
+                .or_default() += weight(s);
             let f = |x: Option<f64>| x.map(|v| format!("{v:.1}")).unwrap_or("—".into());
+            let pc = |x: Option<f64>| {
+                x.map(|v| format!("{:.2}%", v * 100.0))
+                    .unwrap_or("—".into())
+            };
             o += &format!(
-                "  {s:<8} {:<24} {:>7} {:>7} {:>8} {:>6}\n",
+                "  {s:<9} {:<24} {:>7} {:>7} {:>8} {:>6} {:>6} {:>6}\n",
                 clip(&sector, 24),
-                f(pe),
-                f(fpe),
-                margin
+                f(pr.pe),
+                f(d.and_then(|d| raw(&d["summaryDetail"]["forwardPE"]))),
+                d.and_then(|d| raw(&d["financialData"]["profitMargins"]))
                     .map(|m| format!("{:.1}%", m * 100.0))
                     .unwrap_or("—".into()),
-                f(beta)
+                f(pr.beta),
+                pc(pr.dividend_yield),
+                if pr.etf {
+                    pc(pr.expense_ratio)
+                } else {
+                    "".into()
+                }
             );
         }
         o += "\nSector allocation\n";
@@ -797,7 +950,7 @@ fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
                 "█".repeat((**w / 4.0).round() as usize)
             );
         }
-        let gaps: Vec<&str> = SECTORS
+        gaps = SECTORS
             .iter()
             .copied()
             .filter(|s| !sectors.contains_key(*s))
@@ -810,6 +963,19 @@ fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
                 gaps.join(", ")
             );
         }
+    }
+
+    let warn = holdings::pitfalls(&priced, &base);
+    if !warn.is_empty() {
+        o += &format!(
+            "\nPitfalls to check:\n{}",
+            warn.iter()
+                .map(|w| format!("  ⚠ {w}\n"))
+                .collect::<String>()
+        );
+    }
+
+    if detailed {
         let risk = a
             .opt_str("riskProfile")
             .unwrap_or_else(|| "moderate".into())
@@ -839,20 +1005,25 @@ fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
             risk.to_uppercase()
         );
         if let Some(amt) = a.opt_f64("investmentAmount")?.filter(|x| *x > 0.0) {
-            let new_total = total + amt;
             o += &format!(
-                "\nNew money: {} (portfolio becomes {})\n",
+                "\nNew money: {} {base} (portfolio becomes {})\n",
                 money(amt),
-                money(new_total)
+                money(total + amt)
             );
-            if let Some((s, w)) = weights.first().filter(|x| x.1 > 25.0) {
+            if let Some(top) = priced
+                .iter()
+                .max_by(|a, b| a.value.total_cmp(&b.value))
+                .filter(|p| p.value / total > 0.25)
+            {
                 o += &format!(
-                    "  Adding to {s} would deepen a {w:.0}% concentration — direct new money elsewhere.\n"
+                    "  Adding to {} would deepen a {:.0}% concentration — direct new money elsewhere.\n",
+                    top.symbol,
+                    top.value / total * 100.0
                 );
             }
             if !gaps.is_empty() {
                 o += &format!(
-                    "  Consider covering gap sectors (e.g. via sector ETFs) before adding to existing positions: {}.\n",
+                    "  Consider covering gap sectors (e.g. via sector or broad ETFs) before adding to existing positions: {}.\n",
                     gaps.iter().take(4).cloned().collect::<Vec<_>>().join(", ")
                 );
             }
@@ -863,7 +1034,7 @@ fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
                 money(amt * cash as f64 / 100.0)
             );
         }
-        o += "\nNext steps: run stock_analyze on holdings and on candidates from gap sectors; compare valuation, growth and analyst targets.";
+        o += "\nNext steps: weigh each pitfall against the user's goals, horizon and accounts; run stock_analyze on holdings to keep or trim and on candidates for gaps.";
     }
     Ok(o.trim_end().to_string() + DISCLAIMER)
 }
@@ -1086,6 +1257,13 @@ mod tests {
         let p = portfolio(&ctx, &Args::of(json!({"holdings": r#"[{"symbol":"AAPL","shares":10,"avgCost":150},{"symbol":"MSFT","shares":5,"avgCost":300}]"#, "investmentAmount": 1000})), true).unwrap();
         assert!(
             p.contains("Sector allocation") && p.contains("Unrealized P&L"),
+            "{p}"
+        );
+        // Mixed currencies are converted to one base, and account pitfalls show up.
+        let p = portfolio(&ctx, &Args::of(json!({"holdings": "AAPL 10 @ 150 TFSA\nTD.TO 200 @ 95 taxable\nXEQT.TO 300 @ 25 RRSP"})), true).unwrap();
+        println!("{p}");
+        assert!(
+            p.contains("Value CAD") && p.contains("Currency mix") && p.contains("withholding"),
             "{p}"
         );
     }

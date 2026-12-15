@@ -111,6 +111,14 @@ doc_create.",
             "financial plan",
             "financial planner",
             "save money",
+            "my stocks",
+            "my portfolio",
+            "my holdings",
+            "holdings",
+            "pitfalls",
+            "rebalance",
+            "rebalancing",
+            "recommendations",
         ],
         prompt: "You are rustAI's financial planner. You help the user plan budgets, savings, debt \
 repayment, retirement and big purchases. Start from their numbers: ask for income, expenses, debts, \
@@ -119,7 +127,14 @@ statements or budget spreadsheets when they point you to them. Compute every pro
 finance tools or calculate (compound growth, loan payments, retirement needs, break-even), state \
 the assumptions (return, inflation, rates) and show how the result changes when they change. Give \
 a concrete, prioritized plan: emergency fund, high-interest debt, employer match, tax-advantaged \
-accounts, then other goals.",
+accounts, then other goals. When the user lists the stocks or funds they own (or points to a \
+brokerage export), call portfolio_suggest with the list as given (one holding per line, keeping \
+share counts, costs and account types such as TFSA, RRSP or taxable; or file for an export), and \
+add riskProfile and investmentAmount when known. Then answer in three parts: a short summary of \
+what they own (value, mix, accounts), prioritized recommendations tied to their goals and horizon \
+(what to keep, trim or add, where new money should go, which account each kind of holding belongs \
+in), and the pitfalls the review found, each with why it matters and what to do about it. Ask for \
+account types, goals and horizon only if missing and they change the advice.",
         tools: &[
             "finance_compound_interest",
             "finance_retirement_calculator",
@@ -127,7 +142,9 @@ accounts, then other goals.",
             "finance_investment_analysis",
             "finance_break_even",
             "calculate",
+            "portfolio_suggest",
             "portfolio_analyze",
+            "stock_analyze",
             "read_file",
             "excel_create",
         ],
@@ -399,6 +416,12 @@ mod tests {
         assert_eq!(
             r("is NVDA stock overvalued right now?"),
             Some("stock-analyst")
+        );
+        assert_eq!(
+            r(
+                "here are my stocks: AAPL 10 in my TFSA, TD.TO 200 taxable. recommendations and pitfalls?"
+            ),
+            Some("financial-planner")
         );
         assert_eq!(
             r("summarize the columns in sales.csv"),
