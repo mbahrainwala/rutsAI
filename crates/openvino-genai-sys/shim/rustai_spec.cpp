@@ -46,6 +46,7 @@ typedef struct {
     size_t num_assistant_tokens;
     const char* const* stop;
     size_t n_stop;
+    int no_think;  // pass enable_thinking=false to the chat template
 } rai_spec_config;
 
 typedef struct {
@@ -162,6 +163,10 @@ RAI_API int rai_spec_generate(void* handle, const char* messages_json, const cha
         ov::genai::ChatHistory history(ov::genai::JsonContainer::from_json_string(messages_json));
         if (tools_json && *tools_json) {
             history.set_tools(ov::genai::JsonContainer::from_json_string(tools_json));
+        }
+        if (c->no_think) {
+            history.set_extra_context(
+                ov::genai::JsonContainer::from_json_string("{\"enable_thinking\": false}"));
         }
 
         int stopped = 0;

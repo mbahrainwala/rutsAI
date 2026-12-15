@@ -98,8 +98,8 @@ pub struct GenParams {
     pub repetition_penalty: f32,
     pub stop: Vec<String>,
     pub seed: Option<u64>,
-    /// Ask a reasoning model to answer without thinking first (llama.cpp models whose chat
-    /// template reads `enable_thinking`, such as Qwen3.x). For short, mechanical jobs.
+    /// Ask a reasoning model to answer without thinking first (models whose chat template reads
+    /// `enable_thinking`, such as Qwen3.x, on llama.cpp or OpenVINO). For short, mechanical jobs.
     pub no_think: bool,
 }
 
@@ -491,6 +491,7 @@ impl<'a> Pipeline<'a> {
                 stop_ptrs.as_ptr()
             },
             n_stop: stop_ptrs.len(),
+            no_think: params.no_think as i32,
         };
 
         struct Ctx<'f> {
@@ -584,7 +585,7 @@ impl<'a> Pipeline<'a> {
             return server.generate(messages, images, tools, params, on_token);
         }
         let config = self.make_config(params)?;
-        let history = ChatHistory::new(api, messages, tools)?;
+        let history = ChatHistory::new(api, messages, tools, params.no_think)?;
         let tensors = Tensors::new(api, images)?;
 
         struct Ctx<'f> {
@@ -871,6 +872,7 @@ impl<'a> ChatHistory<'a> {
         api: &'a Api,
         messages: &[ChatMessage],
         tools: Option<&serde_json::Value>,
+        no_think: bool,
     ) -> Result<Self> {
         unsafe {
             let container = json_container(api, &serde_json::to_string(messages)?)?;
@@ -887,6 +889,15 @@ impl<'a> ChatHistory<'a> {
                 (api.ov_genai_json_container_free)(container);
                 if st != 0 {
                     bail!("passing tool definitions to the chat template failed (status {st})");
+                }
+            }
+            if no_think {
+                // Qwen3.x templates read this and close the reasoning block in the prompt.
+                let container = json_container(api, r#"{"enable_thinking": false}"#)?;
+                let st = (api.ov_genai_chat_history_set_extra_context)(hist, container);
+                (api.ov_genai_json_container_free)(container);
+                if st != 0 {
+                    bail!("passing enable_thinking to the chat template failed (status {st})");
                 }
             }
             Ok(history)

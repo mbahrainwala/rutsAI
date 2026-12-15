@@ -179,6 +179,8 @@ api! {
     genai::ov_genai_chat_history_free: unsafe extern "C" fn(*mut ov_genai_chat_history);
     // Tool (function) definitions, rendered by the model's chat template as `tools`.
     genai::ov_genai_chat_history_set_tools: unsafe extern "C" fn(*mut ov_genai_chat_history, *const ov_genai_json_container) -> ov_genai_aux_status_e;
+    // Extra variables for the chat template, such as `enable_thinking`.
+    genai::ov_genai_chat_history_set_extra_context: unsafe extern "C" fn(*mut ov_genai_chat_history, *const ov_genai_json_container) -> ov_genai_aux_status_e;
 }
 
 /// Directories inside an extracted OpenVINO GenAI archive that hold DLLs.
@@ -279,6 +281,8 @@ pub struct rai_spec_config {
     pub num_assistant_tokens: usize,
     pub stop: *const *const c_char,
     pub n_stop: usize,
+    /// Pass `enable_thinking=false` to the chat template.
+    pub no_think: i32,
 }
 
 #[repr(C)]

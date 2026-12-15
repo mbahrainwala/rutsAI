@@ -269,12 +269,47 @@ fn project_dir(cwd: &Path, home: &Path) -> Option<PathBuf> {
 }
 
 fn expand(p: &str, home: &Path) -> PathBuf {
-    if p == "~" {
+    let path = if p == "~" {
         home.to_path_buf()
     } else if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
         home.join(rest)
     } else {
         PathBuf::from(p)
+    };
+    let real_home = directories::UserDirs::new();
+    match &real_home {
+        Some(u) if u.home_dir() == home => known_folder(path, home, |name| {
+            match name.to_ascii_lowercase().as_str() {
+                "documents" | "my documents" => u.document_dir(),
+                "desktop" => u.desktop_dir(),
+                "downloads" => u.download_dir(),
+                "pictures" => u.picture_dir(),
+                "music" => u.audio_dir(),
+                "videos" => u.video_dir(),
+                _ => None,
+            }
+            .map(Path::to_path_buf)
+        }),
+        _ => path,
+    }
+}
+
+/// `~/Documents` where Windows keeps Documents elsewhere (OneDrive folder backup moves it to
+/// `~/OneDrive/Documents`): the path in the folder that exists. Paths that exist stay as given.
+fn known_folder(path: PathBuf, home: &Path, lookup: impl Fn(&str) -> Option<PathBuf>) -> PathBuf {
+    let Ok(rest) = path.strip_prefix(home) else {
+        return path;
+    };
+    let mut parts = rest.components();
+    let Some(first) = parts.next().and_then(|c| c.as_os_str().to_str()) else {
+        return path;
+    };
+    if home.join(first).exists() {
+        return path;
+    }
+    match lookup(first) {
+        Some(real) if real.exists() => real.join(parts.as_path()),
+        _ => path,
     }
 }
 
@@ -340,6 +375,32 @@ fn deny_secrets(p: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod known_folder_tests {
+    use super::known_folder;
+    use std::path::PathBuf;
+
+    #[test]
+    fn redirected_documents_resolve() {
+        let tmp = std::env::temp_dir().join(format!("rai-kf-{}", std::process::id()));
+        let home = tmp.join("home");
+        let docs = tmp.join("home").join("OneDrive").join("Documents");
+        std::fs::create_dir_all(docs.join("Taxes")).unwrap();
+        let lookup = |n: &str| (n == "Documents").then(|| docs.clone());
+        assert_eq!(
+            known_folder(home.join("Documents").join("Taxes"), &home, lookup),
+            docs.join("Taxes")
+        );
+        // A folder that exists under home, and paths elsewhere, are left alone.
+        std::fs::create_dir_all(home.join("Desktop")).unwrap();
+        let p = home.join("Desktop").join("x");
+        assert_eq!(known_folder(p.clone(), &home, |_| Some(docs.clone())), p);
+        let other = PathBuf::from(r"D:\data\Documents");
+        assert_eq!(known_folder(other.clone(), &home, lookup), other);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }
 
 #[cfg(test)]

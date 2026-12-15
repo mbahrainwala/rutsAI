@@ -239,7 +239,8 @@ fn run(
         let (_, pipe) = loaded.as_mut().expect("model loaded");
         // Templates that open the reasoning block in the prompt make the model's output start
         // inside it; restore the opening tag so the reply is a well-formed <think>…</think>.
-        let mut open_tag = opens_think;
+        // With thinking switched off the template closes that block itself.
+        let mut open_tag = opens_think && !job.params.no_think;
         let res: Result<GenStats> = pipe.generate(
             &job.messages,
             &job.images,
