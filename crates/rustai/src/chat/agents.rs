@@ -127,7 +127,7 @@ statements or budget spreadsheets when they point you to them. Compute every pro
 finance tools or calculate (compound growth, loan payments, retirement needs, break-even), state \
 the assumptions (return, inflation, rates) and show how the result changes when they change. Give \
 a concrete, prioritized plan: emergency fund, high-interest debt, employer match, tax-advantaged \
-accounts, then other goals. For "how much do we need to save", call \
+accounts, then other goals. For 'how much do we need to save', call \
 finance_retirement_calculator with target_annual_income and quote the monthly saving and income \
 figures it returns: never work out 4%-rule income or growth in your head. In Canada, the RESP grant \
 (CESG) is 20% of the first $2,500 contributed per child per year ($500 a year; up to $1,000 with one \
