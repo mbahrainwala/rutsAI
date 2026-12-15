@@ -400,6 +400,57 @@ fn number(s: &str) -> Option<f64> {
     Some(if neg { -v } else { v })
 }
 
+/// A fund's category from its name, for listings Yahoo gives no category (Canadian ETFs):
+/// "Vanguard S&P 500 Index ETF" → "S&P 500", "iShares Core Equity ETF Portfolio" → global.
+pub fn fund_category(name: &str) -> Option<&'static str> {
+    let n = name.to_ascii_lowercase();
+    let has = |ws: &[&str]| ws.iter().any(|w| n.contains(w));
+    Some(
+        if has(&["bond", "fixed income", "aggregate", "treasury", "gic"]) {
+            "Bonds"
+        } else if has(&[
+            "balanced",
+            "conservative",
+            "asset allocation",
+            "growth etf portfolio",
+            "income etf portfolio",
+        ]) {
+            "Balanced / allocation"
+        } else if has(&["s&p 500", "s&p500", "sp 500"]) {
+            "S&P 500"
+        } else if has(&["nasdaq"]) {
+            "Nasdaq-100"
+        } else if has(&["s&p/tsx", "tsx", "canadian", "canada"]) {
+            "Canadian equity"
+        } else if has(&["emerging"]) {
+            "Emerging markets"
+        } else if has(&[
+            "international",
+            "eafe",
+            "developed",
+            "ex-us",
+            "ex us",
+            "ex north america",
+        ]) {
+            "International equity"
+        } else if has(&["total market", "total stock", "u.s. total", "us total"]) {
+            "US total market"
+        } else if has(&[
+            "all-equity",
+            "all equity",
+            "equity etf portfolio",
+            "all-world",
+            "all world",
+            "global",
+            "world",
+        ]) {
+            "Global equity"
+        } else {
+            return None;
+        },
+    )
+}
+
 /// One priced holding, everything the pitfall rules look at.
 #[derive(Debug, Clone, Default)]
 pub struct Priced {
@@ -589,8 +640,9 @@ pub fn pitfalls(hs: &[Priced], base: &str) -> Vec<String> {
     }
     for (c, syms) in cats.iter().filter(|(_, s)| s.len() > 1) {
         out.push(format!(
-            "{} are all {c} funds: they likely hold the same companies, so they add fees, not diversification",
-            syms.join(", ")
+            "{} are {} {c} funds: they likely hold the same companies, so they add fees, not diversification",
+            syms.join(", "),
+            if syms.len() == 2 { "both" } else { "all" }
         ));
     }
     let bonds = hs.iter().any(|h| {
@@ -696,6 +748,29 @@ mod tests {
     }
 
     #[test]
+    fn names_fund_categories() {
+        assert_eq!(fund_category("Vanguard S&P 500 Index ETF"), Some("S&P 500"));
+        assert_eq!(
+            fund_category("iShares Core S&P 500 Index ETF"),
+            Some("S&P 500")
+        );
+        assert_eq!(
+            fund_category("iShares Core Equity ETF Portfolio"),
+            Some("Global equity")
+        );
+        assert_eq!(
+            fund_category("iShares S&P/TSX 60 Index ETF"),
+            Some("Canadian equity")
+        );
+        assert_eq!(
+            fund_category("Vanguard Balanced ETF Portfolio"),
+            Some("Balanced / allocation")
+        );
+        assert_eq!(fund_category("BMO Aggregate Bond Index ETF"), Some("Bonds"));
+        assert_eq!(fund_category("Apple Inc."), None);
+    }
+
+    #[test]
     fn finds_pitfalls() {
         let mut aapl = p("AAPL", "USD", 3000.0);
         aapl.account = Some(Account::Tfsa);
@@ -718,7 +793,7 @@ mod tests {
             "AAPL is 30.0% of the portfolio",
             "15% US withholding tax",
             "superficial loss rule",
-            "VFV.TO, XUS.TO are all US Equity funds",
+            "VFV.TO, XUS.TO are both US Equity funds",
             "XUS.TO charges 0.90% a year",
             "no bond or balanced funds",
         ] {

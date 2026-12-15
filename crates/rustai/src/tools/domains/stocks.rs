@@ -802,7 +802,14 @@ fn portfolio(ctx: &Ctx, a: &Args, detailed: bool) -> Result<String> {
             category: d
                 .and_then(|d| d["fundProfile"]["categoryName"].as_str())
                 .filter(|c| !c.is_empty())
-                .map(str::to_string),
+                .map(str::to_string)
+                .or_else(|| {
+                    // Yahoo gives Canadian ETFs no category: read it from the fund's name.
+                    etf.then(|| q["longName"].as_str().or(q["shortName"].as_str()))
+                        .flatten()
+                        .and_then(holdings::fund_category)
+                        .map(str::to_string)
+                }),
         });
         rows.push((h, s.clone(), p, cur, value, gain, gain_pct));
     }
@@ -1262,6 +1269,16 @@ mod tests {
         // Mixed currencies are converted to one base, and account pitfalls show up.
         let p = portfolio(&ctx, &Args::of(json!({"holdings": "AAPL 10 @ 150 TFSA\nTD.TO 200 @ 95 taxable\nXEQT.TO 300 @ 25 RRSP"})), true).unwrap();
         println!("{p}");
+        // Two Canadian-listed S&P 500 funds: the overlap must be caught even though Yahoo
+        // gives Canadian ETFs no fund category.
+        let o = portfolio(
+            &ctx,
+            &Args::of(json!({"holdings": "VFV.TO 150 RRSP\nXUS.TO 100 RRSP\nTD.TO 50 taxable"})),
+            true,
+        )
+        .unwrap();
+        println!("{o}");
+        assert!(o.contains("VFV.TO, XUS.TO") && o.contains("S&P 500"), "{o}");
         assert!(
             p.contains("Value CAD") && p.contains("Currency mix") && p.contains("withholding"),
             "{p}"
