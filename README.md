@@ -567,7 +567,7 @@ port:
 - **Vision projector:** it runs on the GPU only when the card has room to spare, and otherwise on the
   CPU. Only reading images is slower then. On an 8 GB card, putting it on the GPU too pushed
   generation from 55 down to 40 tok/s.
-- **Context window:** automatic by default (`[gpu] ctx_size = 0`): as long as the model was trained for and the GPU's memory holds after the weights.
+- **Context window:** automatic by default (`[gpu] ctx_size = 0`): as long as the model was trained for and the GPU's memory holds after the weights. A model that is only partly on the GPU (`--force`) is sized by the RAM left after the weights on the CPU, and capped at `[gpu] offload_ctx_max` (65536; 0 = no cap): llama.cpp keeps much of the cache on the GPU, where a bigger window pushes weights off it. Qwen4-35B-A3B on an RTX 5060 ran at 34 tok/s with 64K and 20 tok/s with 313K. Set `ctx_size` to fix the window for every GGUF model on the GPU instead.
 - **Behaviour:** chat templates, tool calls and `<think>` reasoning behave as they do with OpenVINO.
 - **Log:** the server's output goes to `<data>\logs\llama-<model>.log`.
 - **Unloading:** switching models, or unloading one, stops the server.
@@ -1258,6 +1258,7 @@ openai_api = true           # use built-in tools for /v1 requests that don't sen
 [gpu]                       # see "3.9 NVIDIA and AMD GPUs"
 backend = "auto"            # auto | openvino | cuda | rocm | vulkan
 ctx_size = 0                # context for GGUF models on a discrete GPU; 0 = automatic (trained context, capped by GPU memory)
+offload_ctx_max = 65536     # cap on the automatic context of GGUF models only partly on the GPU; 0 = no cap
 # llama_server = "C:/llama/llama-server.exe"   # use your own llama.cpp instead of the downloaded one
 
 [speculative]               # see "3.8 Speculative decoding"

@@ -12,6 +12,9 @@ use super::registry::{ModelEntry, ModelFormat};
 
 /// Never go below this (the old default for CPU models), even when memory looks tight.
 pub const MIN_WINDOW: usize = 8192;
+/// Default largest automatic window for a GGUF model that is only partly on the GPU
+/// (`[gpu] offload_ctx_max`).
+pub const PARTIAL_OFFLOAD_MAX_WINDOW: usize = 65536;
 /// Used when a model records no trained context length.
 const UNKNOWN_NATIVE: usize = 32768;
 

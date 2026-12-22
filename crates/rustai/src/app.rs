@@ -535,7 +535,24 @@ impl App {
                     f if f.all_layers => {
                         context::vram_for_kv(r.device.total_bytes, r.device.free_bytes, f.on_gpu)
                     }
-                    _ => ram(),
+                    // Only the weights llama.cpp leaves on the CPU take system RAM; counting
+                    // all of them left a 30 GB model on a 34 GB machine at the 8K floor. The
+                    // window is capped: llama.cpp puts much of the cache on the GPU, where a
+                    // bigger one pushes weights off it (Qwen4-35B-A3B on an RTX 5060: 34 tok/s
+                    // at 64K, 20 tok/s at 313K).
+                    _ => {
+                        let on_gpu =
+                            context::vram_for_kv(r.device.total_bytes, r.device.free_bytes, 0);
+                        let mem = context::ram_for_kv(
+                            models::total_ram(),
+                            model.size_bytes.saturating_sub(on_gpu) + draft_bytes,
+                        );
+                        let w = context::fit(shape, mem);
+                        return match self.config.gpu.offload_ctx_max as usize {
+                            0 => w,
+                            cap => w.min(cap.max(1024)),
+                        };
+                    }
                 },
                 None => ram(),
             }

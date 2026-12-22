@@ -35,6 +35,10 @@ pub struct GpuConfig {
     /// Conversation-history budget (tokens) for GGUF models on a discrete GPU. 0 = automatic:
     /// as long as the model was trained for and the GPU's memory holds.
     pub ctx_size: u32,
+    /// Largest automatic window for a GGUF model that is only partly on the GPU. llama.cpp keeps
+    /// much of the cache on the GPU, where a bigger window pushes weights off it and slows
+    /// generation. 0 = no cap. Ignored when `ctx_size` is set.
+    pub offload_ctx_max: u32,
     /// How llama.cpp stores the context (KV cache) of GGUF models: "q8_0" (default) takes half
     /// the memory of "f16" with almost no loss, so the automatic window is about twice as long;
     /// "q4_0" a quarter, with some loss; "f16" full precision.
@@ -47,6 +51,7 @@ impl Default for GpuConfig {
             backend: "auto".into(),
             llama_server: None,
             ctx_size: 0,
+            offload_ctx_max: crate::models::context::PARTIAL_OFFLOAD_MAX_WINDOW as u32,
             kv_cache_type: "q8_0".into(),
         }
     }
