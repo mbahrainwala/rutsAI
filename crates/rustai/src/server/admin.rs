@@ -125,6 +125,7 @@ async fn pull(
             device,
             speculative: Some(app.config.speculative.clone()),
             gpu: app.llama(progress),
+            quant: None,
         };
         let result = models::pull(
             &app.paths,

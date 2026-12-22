@@ -45,6 +45,8 @@ pub struct PullOptions {
     /// The llama.cpp GPU backend, when this machine has one (NVIDIA/AMD). Models that fit in
     /// its memory are pulled as GGUF and run there; others fall back to OpenVINO.
     pub gpu: Option<crate::llama::Resolved>,
+    /// GGUF quantization to pull (e.g. `UD-IQ3_XXS`), instead of rustAI's choice.
+    pub quant: Option<String>,
 }
 
 /// Memory a GGUF model needs on the GPU: weights plus room for the KV cache and buffers.
@@ -347,7 +349,20 @@ fn try_pull_gguf(
         "Looking for a GGUF version of {repo} for {} ({})…",
         gpu.device.name, gpu.backend
     ));
-    let Some((grepo, _info, files)) = gguf::find_repo(repo, false)? else {
+    let Some((grepo, _info, files)) = gguf::find_repo(repo, false, opts.quant.as_deref())? else {
+        if let Some(q) = &opts.quant {
+            let have = hub::repo_info(repo)
+                .map(|i| gguf::quants(&i).join(", "))
+                .unwrap_or_default();
+            bail!(
+                "no {q} GGUF of {repo} found on Hugging Face{}",
+                if have.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (it has: {have})")
+                }
+            );
+        }
         if explicit || is_gguf_repo {
             bail!("no GGUF version of {repo} found on Hugging Face");
         }

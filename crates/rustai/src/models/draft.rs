@@ -313,6 +313,7 @@ pub fn ensure_draft(
                         device: None,
                         speculative: None,
                         gpu: None,
+                        quant: None,
                     },
                     p,
                 )?,
@@ -381,7 +382,7 @@ fn find_gguf_draft(
             Some(existing) if existing.format == registry::ModelFormat::Gguf => existing.clone(),
             _ => {
                 drop(reg);
-                let Some((grepo, _, mut files)) = gguf::find_repo(&repo, true)? else {
+                let Some((grepo, _, mut files)) = gguf::find_repo(&repo, true, None)? else {
                     continue;
                 };
                 // A draft only proposes text tokens: skip the vision projector of
@@ -400,6 +401,7 @@ fn find_gguf_draft(
                     device: Some(entry.device),
                     speculative: None,
                     gpu: gpu.cloned(),
+                    quant: None,
                 };
                 super::finish_pull(paths, d, &opts, p)?
             }

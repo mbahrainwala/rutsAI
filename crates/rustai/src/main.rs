@@ -85,6 +85,10 @@ enum Cmd {
         /// Where it runs: npu (dense text models), cpu or igpu. Default: automatic
         #[arg(long, value_enum)]
         device: Option<device::Device>,
+        /// GGUF quantization to pull, e.g. UD-IQ3_XXS or Q5_K_M (default: Q4_K_M or the
+        /// closest). The UD- prefix may be left out.
+        #[arg(long)]
+        quant: Option<String>,
     },
     /// Move an installed model to another device (npu, cpu, igpu)
     Device {
@@ -228,6 +232,7 @@ fn main() -> Result<()> {
             keep_source,
             default,
             device,
+            quant,
         } => {
             let log = |s: &str| println!("{s}");
             let progress = Progress {
@@ -252,6 +257,7 @@ fn main() -> Result<()> {
                     device,
                     speculative: Some(config.speculative.clone()),
                     gpu,
+                    quant,
                 },
                 progress,
             )?;
@@ -369,6 +375,7 @@ fn main() -> Result<()> {
                                 } else {
                                     None
                                 },
+                                quant: None,
                             },
                             progress,
                         )?

@@ -306,6 +306,7 @@ For those, pull the original model so rustAI converts it itself.
 | `--force` | Try even if the architecture isn't on rustAI's tested list |
 | `--trust-remote-code` | Allow the repo's own Python modeling code during conversion. Use only for repos you trust. |
 | `--keep-source` | Keep the original download (in `sources\`) after conversion |
+| `--quant <tag>` | GGUF only: pull this quantization (e.g. `UD-IQ3_XXS`) instead of Q4_K_M. `UD-` may be left out. |
 
 ### Which architectures work
 
@@ -522,7 +523,7 @@ picks one:
 | Other AMD cards | **Vulkan** | llama.cpp Vulkan (~40 MB) |
 | Intel only | **OpenVINO** | (unchanged) |
 
-- **Download:** the llama.cpp build (`b12977`, pinned) is downloaded by `rustai setup`,
+- **Download:** the llama.cpp build (`b13584`, pinned) is downloaded by `rustai setup`,
   or on the first GPU pull. Every file is checked against its SHA-256 before it is unpacked.
 - **Fallback:** if the CUDA or ROCm build can't see the card (old driver, unsupported chip), rustAI
   switches to the Vulkan build. If Vulkan sees no GPU either, models stay on OpenVINO.
@@ -550,6 +551,7 @@ rustai pull Qwen/Qwen3-14B --device dgpu        # GGUF on the GPU (error if it d
 rustai pull Qwen/Qwen3-32B --device dgpu --force   # GGUF, partly on the CPU when it doesn't fit
 rustai pull Qwen/Qwen3-14B --device cpu         # OpenVINO on the CPU, ignoring the GPU
 rustai pull unsloth/Qwen3-14B-GGUF              # a specific GGUF repo
+rustai pull unsloth/Qwen4-35B-A3B-GGUF --quant UD-IQ3_XXS --device dgpu --force   # pick the quant
 rustai device qwen3-14b-gguf cpu                # run a GGUF model with llama.cpp on the CPU
 ```
 

@@ -16,9 +16,9 @@ use crate::gpu::{self, Backend};
 use crate::models::Progress;
 use crate::paths::Paths;
 
-/// The llama.cpp build rustAI uses (the one llama.cpp v1.1.1 points to). Bump together with the
+/// The llama.cpp build rustAI uses (latest on 2026-12-21; adds the Qwen4 fixes). Bump together with the
 /// checksums below.
-pub const LLAMA_BUILD: &str = "b12977";
+pub const LLAMA_BUILD: &str = "b13584";
 const RELEASE_URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download";
 
 /// A release file and its SHA-256 (from the GitHub release).
@@ -29,8 +29,8 @@ struct Asset {
 
 const CUDA_13: [Asset; 2] = [
     Asset {
-        file: "llama-b12977-bin-win-cuda-13.5-x64.zip",
-        sha256: "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e",
+        file: "llama-b13584-bin-win-cuda-13.5-x64.zip",
+        sha256: "3517d60026fdd97df5e972770d32ac14096fe00934a475dadf09d3ad52d573cd",
     },
     Asset {
         file: "cudart-llama-bin-win-cuda-13.5-x64.zip",
@@ -39,8 +39,8 @@ const CUDA_13: [Asset; 2] = [
 ];
 const CUDA_12: [Asset; 2] = [
     Asset {
-        file: "llama-b12977-bin-win-cuda-12.4-x64.zip",
-        sha256: "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591",
+        file: "llama-b13584-bin-win-cuda-12.4-x64.zip",
+        sha256: "922db537f07f4b24088c2476643cc88988b12f27df6b7c2315a02a9d6e0685ea",
     },
     Asset {
         file: "cudart-llama-bin-win-cuda-12.4-x64.zip",
@@ -48,12 +48,12 @@ const CUDA_12: [Asset; 2] = [
     },
 ];
 const ROCM: [Asset; 1] = [Asset {
-    file: "llama-b12977-bin-win-rocm-10.0-x64.zip",
-    sha256: "b9db5b399f73743623151d88bd246588b733423e8fedc1566228ba08a78d3d9e",
+    file: "llama-b13584-bin-win-rocm-10.0-x64.zip",
+    sha256: "ca99b493ee7ca04eab513548c048f3a750d9d2945f1fc754be93880d5299d43d",
 }];
 const VULKAN: [Asset; 1] = [Asset {
-    file: "llama-b12977-bin-win-vulkan-x64.zip",
-    sha256: "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
+    file: "llama-b13584-bin-win-vulkan-x64.zip",
+    sha256: "7d4e626f47b5e200819ab21745386cd745dbcf0e8fc5015418ee30740eb5cf0f",
 }];
 
 /// The build variant for `backend` ("cuda-13.5", "cuda-12.4", "rocm-10.0", "vulkan") and its files.

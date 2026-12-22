@@ -82,8 +82,17 @@ fn quant_of(file: &str) -> Option<String> {
     re.captures(name).map(|c| c[1].to_uppercase())
 }
 
+/// A speculative-decoding head shipped beside the model, not the model itself: unsloth's Qwen4
+/// repos put `mtp-*.gguf` and `dflash-*-Q4_K_M.gguf` under `MTP/`, and the latter's quant tag
+/// would otherwise win over the real `UD-Q4_K_M` shards.
+fn is_draft_head(file: &str) -> bool {
+    let l = file.to_lowercase();
+    let name = l.rsplit('/').next().unwrap_or(&l);
+    l.starts_with("mtp/") || name.starts_with("mtp-") || name.starts_with("dflash-")
+}
+
 /// Pick the best quantization in `info` (`draft`: prefer higher precision).
-pub fn pick_files(info: &RepoInfo, draft: bool) -> Option<GgufFiles> {
+pub fn pick_files(info: &RepoInfo, draft: bool, want: Option<&str>) -> Option<GgufFiles> {
     let ggufs: Vec<&hub::Sibling> = info
         .siblings
         .iter()
@@ -91,16 +100,39 @@ pub fn pick_files(info: &RepoInfo, draft: bool) -> Option<GgufFiles> {
         .collect();
     let (projectors, weights): (Vec<&hub::Sibling>, Vec<&hub::Sibling>) = ggufs
         .into_iter()
+        .filter(|s| !is_draft_head(&s.rfilename))
         .partition(|s| s.rfilename.to_lowercase().contains("mmproj"));
-    let order = if draft { DRAFT_QUANTS } else { MAIN_QUANTS };
-    let quant = order.iter().find(|q| {
-        weights
-            .iter()
-            .any(|s| quant_of(&s.rfilename).as_deref() == Some(**q))
-    })?;
+    let quant: String = match want {
+        // An exact tag first; `IQ3_XXS` also finds `UD-IQ3_XXS`.
+        Some(w) => {
+            let w = w.to_uppercase();
+            let have: Vec<String> = weights
+                .iter()
+                .filter_map(|s| quant_of(&s.rfilename))
+                .collect();
+            have.iter()
+                .find(|q| **q == w)
+                .or_else(|| {
+                    have.iter()
+                        .find(|q| q.strip_prefix("UD-") == Some(w.as_str()))
+                })?
+                .clone()
+        }
+        None => {
+            let order = if draft { DRAFT_QUANTS } else { MAIN_QUANTS };
+            order
+                .iter()
+                .find(|q| {
+                    weights
+                        .iter()
+                        .any(|s| quant_of(&s.rfilename).as_deref() == Some(**q))
+                })?
+                .to_string()
+        }
+    };
     let mut files: Vec<&hub::Sibling> = weights
         .into_iter()
-        .filter(|s| quant_of(&s.rfilename).as_deref() == Some(*quant))
+        .filter(|s| quant_of(&s.rfilename).as_deref() == Some(quant.as_str()))
         .collect();
     files.sort_by(|a, b| a.rfilename.cmp(&b.rfilename));
     // Several single files of one quant (e.g. in a subfolder and at the top): keep one set.
@@ -122,19 +154,39 @@ pub fn pick_files(info: &RepoInfo, draft: bool) -> Option<GgufFiles> {
         })
         .map(|s| s.rfilename.clone());
     Some(GgufFiles {
-        quant: quant.to_string(),
+        quant,
         bytes: files.iter().filter_map(|s| s.size).sum(),
         weights: files.iter().map(|s| s.rfilename.clone()).collect(),
         mmproj,
     })
 }
 
+/// The quantizations of the model weights in `info`, e.g. `["Q4_K_M", "UD-IQ3_XXS"]`.
+pub fn quants(info: &RepoInfo) -> Vec<String> {
+    let mut q: Vec<String> = info
+        .siblings
+        .iter()
+        .filter(|s| {
+            let l = s.rfilename.to_lowercase();
+            l.ends_with(".gguf") && !l.contains("mmproj") && !is_draft_head(&s.rfilename)
+        })
+        .filter_map(|s| quant_of(&s.rfilename))
+        .collect();
+    q.sort();
+    q.dedup();
+    q
+}
+
 /// A GGUF version of `repo`: the repo itself if it holds GGUF files, else a `<name>-GGUF` repo
 /// from the model's own organization or a well-known publisher. Returns the repo, its listing
-/// and the chosen files.
-pub fn find_repo(repo: &str, draft: bool) -> Result<Option<(String, RepoInfo, GgufFiles)>> {
+/// and the chosen files. `quant` asks for one quantization instead of the usual preference.
+pub fn find_repo(
+    repo: &str,
+    draft: bool,
+    quant: Option<&str>,
+) -> Result<Option<(String, RepoInfo, GgufFiles)>> {
     if let Ok(info) = hub::repo_info(repo)
-        && let Some(files) = pick_files(&info, draft)
+        && let Some(files) = pick_files(&info, draft, quant)
     {
         return Ok(Some((repo.to_string(), info, files)));
     }
@@ -173,7 +225,7 @@ pub fn find_repo(repo: &str, draft: bool) -> Result<Option<(String, RepoInfo, Gg
         let Ok(info) = hub::repo_info(&c) else {
             continue;
         };
-        if let Some(files) = pick_files(&info, draft) {
+        if let Some(files) = pick_files(&info, draft, quant) {
             return Ok(Some((c, info, files)));
         }
     }
@@ -409,6 +461,27 @@ mod tests {
     }
 
     #[test]
+    fn skips_mtp_heads() {
+        let i = info(&[
+            ("MTP/dflash-Qwen4-35B-A3B-Q4_K_M.gguf", 2),
+            ("MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf", 1),
+            ("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", 23),
+            ("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", 12),
+            ("mmproj-F16.gguf", 1),
+        ]);
+        let f = pick_files(&i, false, None).unwrap();
+        assert_eq!(f.quant, "UD-Q4_K_M");
+        assert_eq!(f.weights.len(), 2);
+        assert_eq!(f.bytes, 35);
+        assert_eq!(f.mmproj.as_deref(), Some("mmproj-F16.gguf"));
+        let q = pick_files(&i, false, Some("iq3_xxs"));
+        assert!(q.is_none());
+        let q = pick_files(&i, false, Some("q4_k_m")).unwrap();
+        assert_eq!(q.quant, "UD-Q4_K_M");
+        assert_eq!(quants(&i), ["UD-Q4_K_M"]);
+    }
+
+    #[test]
     fn names() {
         assert_eq!(base_name("OpenVINO/Qwen3-14B-int4-ov"), "Qwen3-14B");
         assert_eq!(base_name("unsloth/Qwen3-14B-GGUF"), "Qwen3-14B");
@@ -437,11 +510,11 @@ mod tests {
             ("mmproj-F16.gguf", 1),
             ("mmproj-BF16.gguf", 1),
         ]);
-        let f = pick_files(&i, false).unwrap();
+        let f = pick_files(&i, false, None).unwrap();
         assert_eq!(f.weights, ["Qwen3-14B-Q4_K_M.gguf"]);
         assert_eq!(f.mmproj.as_deref(), Some("mmproj-F16.gguf"));
         assert_eq!(
-            pick_files(&i, true).unwrap().weights,
+            pick_files(&i, true, None).unwrap().weights,
             ["Qwen3-14B-Q8_0.gguf"]
         );
 
@@ -449,10 +522,10 @@ mod tests {
             ("Q4_K_M/Big-Q4_K_M-00002-of-00002.gguf", 5),
             ("Q4_K_M/Big-Q4_K_M-00001-of-00002.gguf", 5),
         ]);
-        let f = pick_files(&s, false).unwrap();
+        let f = pick_files(&s, false, None).unwrap();
         assert_eq!(f.weights[0], "Q4_K_M/Big-Q4_K_M-00001-of-00002.gguf");
         assert_eq!(f.bytes, 10);
-        assert!(pick_files(&info(&[("README.md", 1)]), false).is_none());
+        assert!(pick_files(&info(&[("README.md", 1)]), false, None).is_none());
     }
 
     #[test]
