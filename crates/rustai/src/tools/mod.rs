@@ -16,6 +16,7 @@ pub mod net;
 pub mod parse;
 pub mod policy;
 pub mod select;
+pub mod slips;
 
 mod domains;
 

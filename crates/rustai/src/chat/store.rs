@@ -57,6 +57,58 @@ pub struct Store {
     conn: Arc<Mutex<Connection>>,
 }
 
+fn text_hash(s: &str) -> String {
+    use sha2::Digest;
+    let d = sha2::Sha256::digest(s.as_bytes());
+    d.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The words of a prompt's first sentence, for telling a built-in prompt (any version) from a
+/// user's own text.
+fn first_sentence(s: &str) -> &str {
+    let end = s.find(". ").map_or(s.len(), |i| i + 1);
+    s[..end].trim()
+}
+
+/// Seed a built-in persona, or bring it up to date with this version's text when the user
+/// hasn't changed it: its text is still the built-in text it was seeded with, or (rows from
+/// before seeding was tracked) it still begins with the built-in's own first sentence.
+fn refresh_builtin(conn: &Connection, name: &str, prompt: &str) -> Result<()> {
+    let hash = text_hash(prompt);
+    let row: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT system_prompt, default_hash FROM personas WHERE name = ?1",
+            params![name],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let update = match &row {
+        None => {
+            conn.execute(
+                "INSERT INTO personas(name, system_prompt, default_hash) VALUES (?1, ?2, ?3)",
+                params![name, prompt, hash],
+            )?;
+            return Ok(());
+        }
+        Some((stored, _)) if stored == prompt => false,
+        Some((stored, Some(seeded))) => !seeded.is_empty() && text_hash(stored) == *seeded,
+        Some((stored, None)) => first_sentence(stored) == first_sentence(prompt),
+    };
+    if update || row.as_ref().is_some_and(|(s, _)| s == prompt) {
+        if update {
+            tracing::info!(
+                persona = name,
+                "updating the built-in persona's prompt to this version"
+            );
+        }
+        conn.execute(
+            "UPDATE personas SET system_prompt = ?2, default_hash = ?3 WHERE name = ?1",
+            params![name, prompt, hash],
+        )?;
+    }
+    Ok(())
+}
+
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -86,6 +138,9 @@ impl Store {
                  role TEXT NOT NULL, content TEXT NOT NULL, created TEXT NOT NULL, tokens_per_sec REAL);
              CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id);",
         )?;
+        // Which built-in text a row was seeded with: NULL in databases from before this column,
+        // "" once the user saves their own text.
+        let _ = conn.execute("ALTER TABLE personas ADD COLUMN default_hash TEXT", []);
         let agents = super::agents::AGENTS
             .iter()
             .map(|a| (a.name, super::agents::stored_prompt(a)));
@@ -94,10 +149,7 @@ impl Store {
             .map(|(n, p)| (*n, p.to_string()))
             .chain(agents)
         {
-            conn.execute(
-                "INSERT OR IGNORE INTO personas(name, system_prompt) VALUES (?1, ?2)",
-                params![name, prompt],
-            )?;
+            refresh_builtin(&conn, name, &prompt)?;
         }
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -139,8 +191,8 @@ impl Store {
 
     pub fn set_persona(&self, name: &str, system_prompt: &str) -> Result<()> {
         self.db().execute(
-            "INSERT INTO personas(name, system_prompt) VALUES (?1, ?2)
-             ON CONFLICT(name) DO UPDATE SET system_prompt=excluded.system_prompt",
+            "INSERT INTO personas(name, system_prompt, default_hash) VALUES (?1, ?2, '')
+             ON CONFLICT(name) DO UPDATE SET system_prompt=excluded.system_prompt, default_hash=''",
             params![name, system_prompt],
         )?;
         Ok(())
@@ -277,6 +329,51 @@ fn row_conv(r: &rusqlite::Row) -> rusqlite::Result<Conversation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_prompts_follow_new_versions_unless_edited() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE personas(name TEXT PRIMARY KEY, system_prompt TEXT NOT NULL);
+             INSERT INTO personas VALUES ('accountant', 'You are rustAI''s accountant. Old text.');
+             INSERT INTO personas VALUES ('writer', 'My own writer prompt.');",
+        )
+        .unwrap();
+        let s = Store::init(conn).unwrap();
+        let acc = crate::chat::agents::get("accountant").unwrap();
+        // A legacy row with the built-in's first sentence: brought up to date.
+        assert_eq!(
+            s.persona("accountant").unwrap().unwrap().system_prompt,
+            crate::chat::agents::stored_prompt(acc)
+        );
+        // A legacy row the user wrote: kept.
+        assert_eq!(
+            s.persona("writer").unwrap().unwrap().system_prompt,
+            "My own writer prompt."
+        );
+        // An edit through the app is kept from then on, even if it starts like the built-in.
+        s.set_persona("accountant", "You are rustAI's accountant. Be brief.")
+            .unwrap();
+        let conn = Arc::try_unwrap(s.conn).ok().unwrap().into_inner().unwrap();
+        let s = Store::init(conn).unwrap();
+        assert_eq!(
+            s.persona("accountant").unwrap().unwrap().system_prompt,
+            "You are rustAI's accountant. Be brief."
+        );
+        // A seeded row whose built-in text changed later: updated.
+        let conn = Arc::try_unwrap(s.conn).ok().unwrap().into_inner().unwrap();
+        conn.execute(
+            "UPDATE personas SET system_prompt = 'old built-in', default_hash = ?1 WHERE name = 'tutor'",
+            params![text_hash("old built-in")],
+        )
+        .unwrap();
+        let s = Store::init(conn).unwrap();
+        let tutor = crate::chat::agents::get("tutor").unwrap();
+        assert_eq!(
+            s.persona("tutor").unwrap().unwrap().system_prompt,
+            crate::chat::agents::stored_prompt(tutor)
+        );
+    }
 
     #[test]
     fn roundtrip() {

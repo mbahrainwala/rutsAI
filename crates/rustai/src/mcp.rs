@@ -414,5 +414,8 @@ mod live {
             t.len(),
             t.lines().find(|l| !l.trim().is_empty())
         );
+        if std::env::var_os("RUSTAI_MCP_DOC_FULL").is_some() {
+            println!("{t}");
+        }
     }
 }

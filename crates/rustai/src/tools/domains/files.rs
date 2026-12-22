@@ -307,6 +307,11 @@ pub fn tools() -> Vec<Tool> {
                     Ty::Int,
                     "characters to return for text files (default 16000; ask for more, up to 200000, when you need the whole of a large file)",
                 ),
+                opt(
+                    "startLine",
+                    Ty::Int,
+                    "first line to return (1-based), to go on reading a long file where the last part stopped",
+                ),
             ],
             access: Access::ReadFiles,
             run: read_file,
@@ -513,11 +518,56 @@ fn read_file(ctx: &Ctx, a: &Args) -> Result<String> {
         Some(n) if n > 0 => n as usize,
         _ => 16_000,
     };
-    let text = read_any(ctx, &path, max.min(200_000))?;
+    let start = a.opt_i64("startLine")?.unwrap_or(1).max(1) as usize;
+    // From the start, read only a little past what is shown (a large PDF isn't converted
+    // whole to show its first page); further on, read all of it to find the line.
+    let max = max.min(200_000);
+    let all = read_any(
+        ctx,
+        &path,
+        if start > 1 {
+            200_000
+        } else {
+            (max * 2).min(200_000)
+        },
+    )?;
     Ok(format!(
-        "{}\n\n{text}",
-        heading(&path.display().to_string())
+        "{}\n\n{}",
+        heading(&path.display().to_string()),
+        lines_from(&all, start, max)
     ))
+}
+
+/// Up to `max` characters of whole lines from line `start`, saying where to go on when there
+/// is more: a long file read part by part, not the same first part again.
+fn lines_from(text: &str, start: usize, max: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    if start > total {
+        return format!("(the file has {total} lines; line {start} is past its end)");
+    }
+    let mut out = String::new();
+    let mut end = start - 1;
+    for line in &lines[start - 1..] {
+        if !out.is_empty() && out.len() + line.len() + 1 > max {
+            break;
+        }
+        out.push_str(&clip(line, max));
+        out.push('\n');
+        end += 1;
+    }
+    if start == 1 && end == total {
+        return out;
+    }
+    let mut note = format!("\n[lines {start}–{end} of {total}");
+    if end < total {
+        note.push_str(&format!(
+            "; to go on, call read_file with startLine={}; to find a line, use search_files",
+            end + 1
+        ));
+    }
+    note.push(']');
+    out + &note
 }
 
 fn folder_arg(ctx: &Ctx, a: &Args) -> Result<std::path::PathBuf> {
@@ -1194,6 +1244,29 @@ fn read_text_file(ctx: &Ctx, a: &Args) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_files_are_read_in_parts() {
+        let text: String = (1..=100).map(|i| format!("line {i}\n")).collect();
+        let first = lines_from(&text, 1, 60);
+        assert!(
+            first.starts_with("line 1\n") && first.contains("startLine="),
+            "{first}"
+        );
+        let next: usize = first
+            .split("startLine=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let second = lines_from(&text, next, 60);
+        assert!(second.starts_with(&format!("line {next}\n")), "{second}");
+        assert_eq!(lines_from("a\nb\n", 1, 100), "a\nb\n");
+        assert!(lines_from("a\n", 5, 100).contains("past its end"));
+    }
 
     #[test]
     fn helpers() {

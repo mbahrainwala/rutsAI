@@ -91,6 +91,12 @@ pub fn start(engine: &Engine, kit: &Arc<Toolkit>, turn: Turn) -> Request {
 /// offered; one sentence in the system prompt makes them reach for the tools.
 const TOOL_HINT: &str = "You have tools. When one fits (calculations, unit or date math, reading or writing files, looking up current information), call it instead of working the answer out yourself, then answer from its result. To change part of an existing file use edit_file (old_text copied exactly from read_file, new_text to put in its place); create new files or rewrite whole ones with write_text_file. Never say you are unable to write files. If a tool you need is not in your list, call find_tools to get it (e.g. find_tools \"write file\") instead of giving up. When you write code, compile, run and test it with run_command, fix any errors and run it again before answering.";
 
+/// Calculator-only rounds in a row before the model is asked for its answer.
+const CALC_ROUNDS: usize = 12;
+
+const ANSWER_NOW: &str = "Stop calling tools now. Write your final answer in words from what you \
+already have, and say what you could not finish or check.";
+
 fn add_tool_hint(messages: &mut Vec<ChatMessage>) {
     match messages.first_mut() {
         Some(m) if m.role == "system" => {
@@ -385,7 +391,7 @@ fn run(
         target,
         mut messages,
         images,
-        params,
+        mut params,
         mode,
         prompt_budget,
         compact,
@@ -476,6 +482,9 @@ fn run(
                         }
                         retried = true;
                         retry_after_trip(&mut messages, trip, saw_think, tx);
+                        // Asking in the prompt isn't enough for every model: switch reasoning
+                        // off for the retry, or it deliberates again and trips a second time.
+                        params.no_think |= saw_think;
                     }
                 }
             }
@@ -503,11 +512,18 @@ fn run(
     // The loop guard retries once per turn.
     let mut retried = false;
     let started = Instant::now();
+    // Rounds in a row that only ran the calculator: a model that keeps recomputing has lost its
+    // way, and is asked for its answer.
+    let mut calc_streak = 0usize;
+    // Asked to answer now without tools (out of rounds, or going round in circles); asked once.
+    let mut must_answer = false;
 
-    for round in 0..=max_rounds {
+    // One round more than max_rounds: the extra one asks for the answer when the model is
+    // still calling tools at the last round.
+    for round in 0..=max_rounds + 1 {
         let tools_json = match &client_tools {
             Some(v) => Some(v.clone()),
-            None if round < max_rounds => Some(Arc::new(definitions(&active))),
+            None if round < max_rounds && !must_answer => Some(Arc::new(definitions(&active))),
             None => None, // last round: answer with what you have
         };
         let mut filter;
@@ -559,6 +575,10 @@ fn run(
                     }
                     retried = true;
                     retry_after_trip(&mut messages, trip, saw_think, tx);
+                    // Asking in the prompt isn't enough for every model (Qwen4 ignores
+                    // /no_think): switch reasoning off for the rest of the turn, or it
+                    // deliberates again and trips a second time with no answer.
+                    params.no_think |= saw_think;
                 }
             }
         };
@@ -569,8 +589,23 @@ fn run(
         }
         tracing::debug!(round, finish = %stats.finish_reason, chars = raw.len(), "raw model output:\n{raw}");
         let (text, calls) = parse::extract(&raw);
-        // Out of tool rounds but the model still calls tools: stop rather than run them.
-        let out_of_rounds = !calls.is_empty() && client_tools.is_none() && round == max_rounds;
+        // Out of tool rounds but the model still calls tools: ask once for the answer in words,
+        // then stop rather than run them.
+        let out_of_rounds =
+            !calls.is_empty() && client_tools.is_none() && (round >= max_rounds || must_answer);
+        if out_of_rounds && !must_answer {
+            tracing::info!(
+                round,
+                "out of tool rounds; asking for the answer without tools"
+            );
+            filter.finish(true);
+            if !text.trim().is_empty() {
+                messages.push(ChatMessage::new("assistant", text.trim()));
+            }
+            messages.push(ChatMessage::new("user", ANSWER_NOW));
+            must_answer = true;
+            continue;
+        }
         if out_of_rounds {
             let _ = tx.send(Event::Status(format!(
                 "stopped after {max_rounds} tool rounds (tools.max_rounds in config.toml)"
@@ -685,6 +720,7 @@ fn run(
                 ),
             };
             tracing::info!(tool = %call.function.name, ok, ms = t0.elapsed().as_millis() as u64, chars = output.len(), "tool call");
+            tracing::debug!(tool = %call.function.name, "tool output:\n{output}");
             // Fit the result into what's left of the prompt window.
             let used = estimate(&messages, &definitions(&active));
             // Characters that fit, at this output's own characters-per-token (number-heavy
@@ -719,6 +755,19 @@ fn run(
                 output: output.clone(),
             });
             messages.push(ChatMessage::tool_result(call, output));
+        }
+        let calc_only = calls
+            .iter()
+            .all(|c| matches!(c.function.name.as_str(), "calculate" | "batch_calculate"));
+        calc_streak = if calc_only { calc_streak + 1 } else { 0 };
+        if calc_streak >= CALC_ROUNDS && client_tools.is_none() && !must_answer {
+            tracing::info!(
+                round,
+                "calculator-only rounds in a row; asking for the answer"
+            );
+            messages.push(ChatMessage::new("user", ANSWER_NOW));
+            must_answer = true;
+            continue;
         }
         if estimate(&messages, &definitions(&active)) + 200 > prompt_budget {
             // No room for another round of tool output: answer now.

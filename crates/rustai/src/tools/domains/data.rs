@@ -164,7 +164,186 @@ pub fn tools() -> Vec<Tool> {
             access: Access::Pure,
             run: csv_stats,
         },
+        Tool {
+            name: "csv_group",
+            group: "csv",
+            description: "Group a CSV file's rows and total them, like a pivot table or SQL GROUP BY: sum, average, count, min or max of a column, or of two columns multiplied (units*price), per value of one or more columns (month(date) and year(date) group dates by month or year). Exact for any number of rows: use it instead of adding numbers by hand.",
+            keywords: "csv group by pivot total sum per region month category aggregate revenue average count breakdown",
+            params: vec![
+                opt("path", Ty::Str, "CSV or TSV file"),
+                opt("csv", Ty::Str, "the CSV text, instead of path"),
+                opt(
+                    "groupBy",
+                    Ty::Str,
+                    "columns to group by, comma-separated, e.g. region or month(date),product; leave out for one grand total",
+                ),
+                req(
+                    "value",
+                    Ty::Str,
+                    "column to total, or two multiplied: units*unit_price",
+                ),
+                opt("agg", Ty::Str, "sum (default), avg, count, min or max"),
+            ],
+            access: Access::ReadFiles,
+            run: csv_group,
+        },
     ]
+}
+
+/// The value of a group-by key for one row: a column, or month(col) / year(col) of a date.
+fn group_key(h: &[String], row: &[String], key: &str) -> Result<String> {
+    let key = key.trim();
+    let (f, col) = match key.split_once('(') {
+        Some((f, rest)) => (f.trim().to_lowercase(), rest.trim_end_matches(')').trim()),
+        None => (String::new(), key),
+    };
+    let i = column_index(h, col)?;
+    let v = row.get(i).map(|s| s.as_str()).unwrap_or("");
+    Ok(match f.as_str() {
+        "" => v.to_string(),
+        "month" | "year" => {
+            let d = chrono::NaiveDate::parse_from_str(v.get(..10).unwrap_or(v), "%Y-%m-%d")
+                .or_else(|_| chrono::NaiveDate::parse_from_str(v, "%m/%d/%Y"))
+                .or_else(|_| chrono::NaiveDate::parse_from_str(v, "%d.%m.%Y"))
+                .map_err(|_| anyhow!("'{v}' in column {col} is not a date"))?;
+            if f == "month" {
+                d.format("%Y-%m").to_string()
+            } else {
+                d.format("%Y").to_string()
+            }
+        }
+        _ => bail!("unknown function {f}(): use month(column) or year(column)"),
+    })
+}
+
+fn column_index(h: &[String], col: &str) -> Result<usize> {
+    h.iter()
+        .position(|c| c.eq_ignore_ascii_case(col.trim()))
+        .ok_or_else(|| {
+            anyhow!(
+                "no column '{}'; the columns are: {}",
+                col.trim(),
+                h.join(", ")
+            )
+        })
+}
+
+fn csv_group(ctx: &Ctx, a: &Args) -> Result<String> {
+    let text = match a.opt_str("path") {
+        Some(p) if !p.trim().is_empty() => {
+            let path = ctx.readable(&p)?;
+            std::fs::read_to_string(&path).map_err(|e| {
+                anyhow!(
+                    "can't read {} as text ({e}); for Excel use excel_analyze_data",
+                    path.display()
+                )
+            })?
+        }
+        _ => a.str("csv")?,
+    };
+    let (h, rows) = read_csv(&text, true)?;
+    let keys: Vec<String> = a
+        .opt_str("groupBy")
+        .unwrap_or_default()
+        .split(',')
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .collect();
+    let value = a.str("value")?;
+    let cols: Vec<usize> = value
+        .split('*')
+        .map(|c| column_index(&h, c))
+        .collect::<Result<_>>()?;
+    let agg = a
+        .opt_str("agg")
+        .unwrap_or_else(|| "sum".into())
+        .to_lowercase();
+    let num = |s: &str| s.replace([',', '$', '%', ' '], "").parse::<f64>().ok();
+    // Per group: count, sum, min, max.
+    let mut groups: std::collections::BTreeMap<Vec<String>, (usize, f64, f64, f64)> =
+        Default::default();
+    let mut skipped = 0;
+    for row in &rows {
+        let key = keys
+            .iter()
+            .map(|k| group_key(&h, row, k))
+            .collect::<Result<Vec<_>>>()?;
+        let v = cols
+            .iter()
+            .map(|&i| row.get(i).and_then(|s| num(s)))
+            .try_fold(1.0, |acc, x| x.map(|x| acc * x));
+        let Some(v) = v else {
+            skipped += 1;
+            continue;
+        };
+        let g = groups
+            .entry(key)
+            .or_insert((0, 0.0, f64::INFINITY, f64::NEG_INFINITY));
+        g.0 += 1;
+        g.1 += v;
+        g.2 = g.2.min(v);
+        g.3 = g.3.max(v);
+    }
+    let pick = |&(n, sum, min, max): &(usize, f64, f64, f64)| -> Result<f64> {
+        Ok(match agg.as_str() {
+            "sum" | "total" => sum,
+            "avg" | "mean" | "average" => sum / n.max(1) as f64,
+            "count" => n as f64,
+            "min" => min,
+            "max" => max,
+            _ => bail!("agg must be sum, avg, count, min or max"),
+        })
+    };
+    let label = if keys.is_empty() {
+        "all rows".to_string()
+    } else {
+        keys.join(" | ")
+    };
+    let mut s = heading("CSV Group") + &format!("{agg} of {value} by {label}\n\n");
+    let mut results = Vec::new();
+    for (k, g) in &groups {
+        let v = pick(g)?;
+        results.push((k, v));
+        let name = if k.is_empty() {
+            "all rows".to_string()
+        } else {
+            k.join(" | ")
+        };
+        s += &format!(
+            "{name}: {} ({} rows)\n",
+            crate::tools::fmt_num(round2(v)),
+            g.0
+        );
+    }
+    if keys.is_empty() || agg == "sum" || agg == "count" {
+        let total: f64 = groups
+            .values()
+            .map(|g| if agg == "count" { g.0 as f64 } else { g.1 })
+            .sum();
+        s += &format!("\nTotal: {}\n", crate::tools::fmt_num(round2(total)));
+    }
+    if results.len() > 1
+        && let (Some(hi), Some(lo)) = (
+            results.iter().max_by(|a, b| a.1.total_cmp(&b.1)),
+            results.iter().min_by(|a, b| a.1.total_cmp(&b.1)),
+        )
+    {
+        s += &format!(
+            "Highest: {} ({})  Lowest: {} ({})\n",
+            hi.0.join(" | "),
+            crate::tools::fmt_num(round2(hi.1)),
+            lo.0.join(" | "),
+            crate::tools::fmt_num(round2(lo.1))
+        );
+    }
+    if skipped > 0 {
+        s += &format!("{skipped} rows had no number in {value} and were left out\n");
+    }
+    Ok(s)
+}
+
+fn round2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 // ── Regex ───────────────────────────────────────────────────────────────────
@@ -1097,6 +1276,32 @@ fn csv_stats(_: &Ctx, a: &Args) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_group_totals_per_key() {
+        let csv = "date,region,units,unit_price\n2025-01-15,North,2,10\n2025-01-20,South,1,5\n2025-02-03,North,3,10\n";
+        let ctx = Ctx::test();
+        let run = |extra: &[(&str, &str)]| {
+            let mut m = serde_json::Map::new();
+            m.insert("csv".into(), csv.into());
+            for (k, v) in extra {
+                m.insert((*k).into(), (*v).into());
+            }
+            csv_group(&ctx, &Args::of(Value::Object(m))).unwrap()
+        };
+        let r = run(&[("groupBy", "region"), ("value", "units*unit_price")]);
+        assert!(
+            r.contains("North: 50") && r.contains("South: 5") && r.contains("Total: 55"),
+            "{r}"
+        );
+        let m = run(&[("groupBy", "month(date)"), ("value", "units*unit_price")]);
+        assert!(
+            m.contains("2025-01: 25") && m.contains("Highest: 2025-02 (30)"),
+            "{m}"
+        );
+        let c = run(&[("value", "units"), ("agg", "avg")]);
+        assert!(c.contains("all rows: 2"), "{c}");
+    }
 
     fn run(f: fn(&Ctx, &Args) -> Result<String>, v: Value) -> String {
         f(&Ctx::test(), &Args::of(v)).unwrap()

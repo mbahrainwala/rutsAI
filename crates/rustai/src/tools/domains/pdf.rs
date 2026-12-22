@@ -101,6 +101,44 @@ fn open<'a>(p: &'a Pdfium, bytes: &'a [u8], password: Option<&str>) -> Result<Pd
         })
 }
 
+/// A page's text layer laid out by position (like `pdftotext -layout`), from PDFium's text runs
+/// and their boxes; `None` if the page has no text layer.
+fn laid_out(page: &PdfPage) -> Option<String> {
+    let text = page.text().ok()?;
+    let height = page.height().value;
+    let mut words: Vec<ocr::Word> = text
+        .segments()
+        .iter()
+        .filter_map(|seg| {
+            let b = seg.bounds();
+            let t = seg.text().replace(['\r', '\n', '\u{2}'], " ");
+            (!t.trim().is_empty()).then(|| ocr::Word {
+                x: b.left().value,
+                y: height - b.top().value,
+                w: b.width().value,
+                h: b.height().value,
+                text: t,
+            })
+        })
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    // A short page (a slip, a receipt) often has its labels drawn rather than written: the
+    // text layer holds the figures, but "First 60 days" and "Rest of the year" are graphics.
+    // OCR the page too and add the words the text layer doesn't already have.
+    let chars: usize = words.iter().map(|w| w.text.trim().len()).sum();
+    if chars < SHORT_PAGE_CHARS
+        && let Ok(found) = render(page).and_then(|img| ocr::words(&img, page.width().value))
+    {
+        words = ocr::merge(words, found);
+    }
+    Some(ocr::layout(&words, page.width().value))
+}
+
+/// Text-layer characters below which a page is OCR'd as well, for its drawn labels.
+const SHORT_PAGE_CHARS: usize = 2500;
+
 /// Render a page for OCR at ~200 dpi (capped).
 fn render(page: &PdfPage) -> Result<image::DynamicImage> {
     let w_in = page.width().value / 72.0;
@@ -177,6 +215,10 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
     for i in start..=end {
         let page = doc.pages().get((i - 1) as _)?;
         let mut text = page.text().map(|t| t.all()).unwrap_or_default();
+        // Forms read far better laid out: an amount stays under its column's heading.
+        if let Some(laid) = laid_out(&page).filter(|t| !t.trim().is_empty()) {
+            text = laid;
+        }
         // OCR pages with no text layer, or a token one over an image (scans with a stamped header).
         let chars = text.split_whitespace().map(|w| w.len()).sum::<usize>();
         let thin = chars == 0
@@ -205,7 +247,11 @@ fn pdf_to_text(ctx: &Ctx, a: &Args) -> Result<String> {
             .map(str::trim_end)
             .collect::<Vec<_>>()
             .join("\n");
-        out += &format!("\n--- Page {i} ---\n{}\n", clean.trim());
+        // Blank lines off, but not the first line's indentation: it places a laid-out column.
+        out += &format!(
+            "\n--- Page {i} ---\n{}\n",
+            clean.trim_matches('\n').trim_end()
+        );
         last = i;
         if out.len() > MAX_OUT {
             break;
