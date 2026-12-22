@@ -3,6 +3,7 @@
 mod client;
 mod code;
 mod config;
+mod ctxsel;
 mod spinner;
 
 use std::io::Write;
@@ -81,6 +82,10 @@ enum Cmd {
         /// Resume a saved conversation (id or prefix)
         #[arg(short, long)]
         resume: Option<String>,
+        /// Context window on the server: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of
+        /// tokens). A size the server can't hold falls back to the next lower one.
+        #[arg(long, value_parser = agent::ctx::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// Coding agent in this folder (Claude Code-style), using the server's model: reads, edits,
     /// runs commands and tracks todos here, on this machine
@@ -99,6 +104,10 @@ enum Cmd {
         /// Most model turns per task
         #[arg(long, default_value_t = 40)]
         max_steps: usize,
+        /// Context window on the server: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of
+        /// tokens). A size the server can't hold falls back to the next lower one.
+        #[arg(long, value_parser = agent::ctx::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// One-shot question (not saved). Reads stdin if no prompt is given or stdin is piped.
     Ask {
@@ -122,6 +131,10 @@ enum Cmd {
         /// Answer without the server's built-in tools
         #[arg(long)]
         no_tools: bool,
+        /// Context window on the server: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of
+        /// tokens). A size the server can't hold falls back to the next lower one.
+        #[arg(long, value_parser = agent::ctx::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// List saved conversations
     History {
@@ -303,12 +316,14 @@ fn run() -> Result<()> {
             model,
             persona,
             resume,
+            ctx,
         } => repl(
             &c,
             &label,
             model.or(server.model.clone()),
             persona.or(server.persona.clone()),
             resume,
+            ctx,
         ),
         Cmd::Code {
             prompt,
@@ -316,6 +331,7 @@ fn run() -> Result<()> {
             dir,
             yes,
             max_steps,
+            ctx,
         } => code::run(
             &c,
             &label,
@@ -325,6 +341,7 @@ fn run() -> Result<()> {
                 task: prompt,
                 yes,
                 max_steps,
+                ctx,
             },
         ),
         Cmd::Ask {
@@ -336,6 +353,7 @@ fn run() -> Result<()> {
             image,
             file,
             no_tools,
+            ctx,
         } => ask(
             &c,
             &server,
@@ -348,6 +366,7 @@ fn run() -> Result<()> {
                 images: image,
                 files: file,
                 no_tools,
+                ctx,
             },
         ),
         Cmd::History { limit } => {
@@ -622,6 +641,7 @@ struct AskOpts {
     images: Vec<std::path::PathBuf>,
     files: Vec<std::path::PathBuf>,
     no_tools: bool,
+    ctx: Option<usize>,
 }
 
 /// Largest total attachment size (the server accepts 32 MB requests; base64 adds a third).
@@ -638,7 +658,9 @@ fn ask(c: &Client, server: &Server, o: AskOpts) -> Result<()> {
         images,
         files,
         no_tools,
+        ctx,
     } = o;
+    ctxsel::pick(c, model.as_deref().or(server.model.as_deref()), ctx, false)?;
     let mut text = prompt.join(" ");
     if !std::io::stdin().is_terminal() {
         let mut piped = String::new();
@@ -789,6 +811,11 @@ const COMMANDS: &[Command] = &[
         "[id]",
         "show models or switch this conversation's model",
     ),
+    Command::new(
+        "ctx",
+        "[size]",
+        "show or set the context window (8k … 512k)",
+    ),
     Command::new("regen", "", "regenerate the last answer"),
     Command::new("status", "", "server status"),
     Command::new("help", "", "this help"),
@@ -881,6 +908,7 @@ fn repl(
     model: Option<String>,
     persona: Option<String>,
     resume: Option<String>,
+    ctx: Option<usize>,
 ) -> Result<()> {
     let mut conv: Value = match resume {
         Some(id) => {
@@ -890,6 +918,7 @@ fn repl(
         }
         None => new_conversation(c, model.as_deref(), persona.as_deref())?,
     };
+    ctxsel::pick(c, conv["model"].as_str(), ctx, true)?;
     println!(
         "rai → {label} ({}) · model {} · persona {}   (/help for commands)",
         c.base,
@@ -969,6 +998,30 @@ fn repl(
                         conv =
                             c.patch(&format!("/api/conversations/{id}"), &json!({"model": arg}))?;
                         println!("Model: {}", s(&conv["model"]));
+                        ctxsel::pick(c, conv["model"].as_str(), ctx, true)?;
+                    }
+                    "ctx" if arg.is_empty() => {
+                        let id = s(&conv["model"]);
+                        let v = c.get(&format!("/api/models/{}/context", enc(id)))?;
+                        let opts: Vec<String> = v["options"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|o| o.as_u64().map(|n| agent::ctx::fmt_ctx(n as usize)))
+                            .collect();
+                        println!(
+                            "Context window: {} (available on the server: {})",
+                            agent::ctx::fmt_ctx(v["current"].as_u64().unwrap_or(0) as usize),
+                            if opts.is_empty() {
+                                "fixed".into()
+                            } else {
+                                opts.join(", ")
+                            }
+                        );
+                    }
+                    "ctx" => {
+                        let size = agent::ctx::parse_ctx(arg)?;
+                        ctxsel::pick(c, conv["model"].as_str(), Some(size), false)?;
                     }
                     "regen" => body = json!({"regenerate": true}),
                     _ => println!("Unknown command. {}", command_help(COMMANDS)),

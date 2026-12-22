@@ -60,6 +60,8 @@ pub struct ChatRequest {
     pub stop: Option<Stop>,
     pub seed: Option<u64>,
     pub frequency_penalty: Option<f32>,
+    /// "none" answers without the model's reasoning step (faster on thinking models).
+    pub reasoning_effort: Option<String>,
     /// Client-defined functions: the model's calls are returned as `tool_calls`.
     pub tools: Option<Vec<Value>>,
     /// "none" disables tools (including rustAI's built-in ones).
@@ -247,6 +249,9 @@ async fn chat_completions(
         params.repetition_penalty = 1.0 + f.max(0.0) / 2.0;
     }
     params.seed = req.seed;
+    if req.reasoning_effort.as_deref() == Some("none") {
+        params.no_think = true;
+    }
     params.stop = match req.stop {
         Some(Stop::One(s)) => vec![s],
         Some(Stop::Many(v)) => v,

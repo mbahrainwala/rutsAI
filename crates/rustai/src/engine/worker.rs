@@ -166,6 +166,8 @@ fn run(
     slot: &Mutex<Option<(String, Device)>>,
 ) {
     let mut loaded: Option<((String, Device), Pipeline)> = None;
+    // llama.cpp's context size is fixed when its server starts: a new one means a restart.
+    let mut loaded_ctx: Option<u32> = None;
     let mut opens_think = false;
     let set_slot =
         |v: Option<(String, Device)>| *slot.lock().unwrap_or_else(|e| e.into_inner()) = v;
@@ -191,7 +193,9 @@ fn run(
         }
         let t = &job.target;
         let key = (t.model_id.clone(), t.device);
-        if loaded.as_ref().map(|(k, _)| k != &key).unwrap_or(true) {
+        let ctx = t.llama.as_ref().map(|j| j.target.ctx);
+        if loaded.as_ref().map(|(k, _)| k != &key).unwrap_or(true) || ctx != loaded_ctx {
+            loaded_ctx = ctx;
             loaded = None; // free the previous model before loading the next one
             set_slot(None);
             let note = match t.device {

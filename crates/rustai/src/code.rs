@@ -132,8 +132,10 @@ pub fn run(
     task: Option<String>,
     yes: bool,
     max_steps: usize,
+    ctx: Option<usize>,
 ) -> Result<()> {
     let model = app.model(model.as_deref())?;
+    crate::ctxpick::pick(&app, &model, ctx, task.is_none())?;
     if model.kind == crate::device::ModelKind::Vlm {
         eprintln!(
             "\x1b[33mnote:\x1b[0m {} is a vision-language model; tool calling may be weaker than with a text model.",

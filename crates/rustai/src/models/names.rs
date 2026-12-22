@@ -20,6 +20,8 @@ pub struct Choice {
     pub device: Device,
     /// Rough download size.
     pub est_bytes: u64,
+    /// Runs split between the GPU and RAM (an MoE model too big for the GPU, at ~3 bits).
+    pub split: bool,
 }
 
 impl Choice {
@@ -30,6 +32,7 @@ impl Choice {
             self.params_b,
             self.est_bytes as f64 / 1e9,
             match self.device {
+                Device::Dgpu if self.split => "GPU+RAM (GGUF, llama.cpp; MoE, ~3-bit)".to_string(),
                 Device::Dgpu => "GPU (GGUF, llama.cpp)".to_string(),
                 _ if self.pull != self.repo => format!("CPU ({})", self.pull),
                 _ => "CPU (converted to OpenVINO INT4 here)".to_string(),
@@ -38,7 +41,10 @@ impl Choice {
     }
 }
 
-use agent::recommend::{GGUF_Q4_BYTES_PER_PARAM, fits_ram, is_moe_name, ov_int4_bytes_per_param};
+use agent::recommend::{
+    GGUF_OFFLOAD_BYTES_PER_PARAM, GGUF_Q4_BYTES_PER_PARAM, fits_ram, is_gguf_only, is_moe_name,
+    offload_budget, ov_int4_bytes_per_param,
+};
 
 /// Whether `arg` names a model rather than a `publisher/repo`.
 pub fn is_bare_name(arg: &str) -> bool {
@@ -77,20 +83,31 @@ pub fn choices(
     let gpu_bytes = gpu.map(|g| g.device.total_bytes).unwrap_or(0);
     let ram = total_ram();
     let mut out: Vec<Choice> = Vec::new();
+    // The smallest size at ~3 bits, for the message when nothing fits.
+    let smallest_low = found
+        .iter()
+        .map(|(_, b)| b * 1e9 * GGUF_OFFLOAD_BYTES_PER_PARAM)
+        .fold(f64::INFINITY, f64::min);
     for (repo, b) in found {
         let gguf = (b * 1e9 * GGUF_Q4_BYTES_PER_PARAM) as u64;
         let moe = is_moe_name(&repo);
         let ov = (b * 1e9 * ov_int4_bytes_per_param(moe)) as u64;
         let on_gpu = gpu.is_some() && gguf_gpu_bytes(gguf) <= gpu_bytes;
-        let choice = if on_gpu && device.is_none_or(|d| d == Device::Dgpu) {
+        let gguf_only = is_gguf_only(&repo);
+        // An MoE model too big for the GPU still runs well split between GPU and RAM at a
+        // ~3-bit quant; for GGUF-only families that is the only way.
+        let low = (b * 1e9 * GGUF_OFFLOAD_BYTES_PER_PARAM) as u64;
+        let split = gpu.is_some() && moe && gguf_only && low <= offload_budget(ram, gpu_bytes);
+        let choice = if (on_gpu || split) && device.is_none_or(|d| d == Device::Dgpu) {
             Choice {
                 repo: repo.clone(),
                 params_b: b,
                 pull: repo,
                 device: Device::Dgpu,
-                est_bytes: gguf,
+                est_bytes: if on_gpu { gguf } else { low },
+                split: !on_gpu,
             }
-        } else if device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram, moe) {
+        } else if !gguf_only && device.is_none_or(|d| d != Device::Dgpu) && fits_ram(ov, ram, moe) {
             // CPU: OpenVINO's own INT4 export when there is one (no local conversion needed).
             let pull = hub::openvino_alternatives(&repo)
                 .into_iter()
@@ -102,11 +119,34 @@ pub fn choices(
                 pull,
                 device: device.unwrap_or(Device::Cpu),
                 est_bytes: ov,
+                split: false,
             }
         } else {
             continue;
         };
         out.push(choice);
+    }
+    if out.is_empty() && is_gguf_only(name) && gpu.is_none() {
+        bail!(
+            "'{name}' only runs on llama.cpp (OpenVINO can't convert it), which needs an NVIDIA or \
+             AMD GPU here (or set [gpu] backend = \"vulkan\" in config.toml). Without one, try \
+             `rustai pull Qwen3.8-27B` for the CPU"
+        );
+    }
+    if out.is_empty()
+        && is_gguf_only(name)
+        && let Some(g) = gpu
+    {
+        let need = smallest_low;
+        bail!(
+            "'{name}' needs ~{:.0} GB of GPU memory and RAM together even at ~3 bits; this machine \
+             can give it ~{:.0} GB ({:.1} GB on {} + 65% of {:.0} GB RAM)",
+            need / 1e9,
+            offload_budget(ram, gpu_bytes) as f64 / 1e9,
+            g.device.total_bytes as f64 / 1e9,
+            g.device.name,
+            ram as f64 / 1e9
+        );
     }
     if out.is_empty() {
         bail!(
@@ -288,6 +328,29 @@ mod tests {
     }
 
     #[test]
+    fn qwen4_has_one_official_size() {
+        let list = vec![
+            m("Qwen/Qwen4-35B-A3B", 56.8, 455_790, "image-text-to-text"),
+            m(
+                "Qwen/Qwen4-35B-A3B-FP8",
+                56.8,
+                456_751,
+                "image-text-to-text",
+            ),
+            m(
+                "unsloth/Qwen4-35B-A3B-GGUF",
+                56.8,
+                90_000,
+                "image-text-to-text",
+            ),
+        ];
+        assert_eq!(
+            official_sizes("Qwen4", &list),
+            [("Qwen/Qwen4-35B-A3B".to_string(), 56.8)]
+        );
+    }
+
+    #[test]
     fn recommends_biggest_on_gpu_else_biggest() {
         let c = |b: f64, device| Choice {
             repo: format!("x/{b}"),
@@ -295,6 +358,7 @@ mod tests {
             pull: String::new(),
             device,
             est_bytes: 0,
+            split: false,
         };
         let mixed = [
             c(4.0, Device::Dgpu),

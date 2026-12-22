@@ -180,9 +180,12 @@ pub struct CodeOpts {
     pub task: Option<String>,
     pub yes: bool,
     pub max_steps: usize,
+    /// Context window to ask the server for (`--ctx`).
+    pub ctx: Option<usize>,
 }
 
 pub fn run(c: &Client, label: &str, o: CodeOpts) -> Result<()> {
+    crate::ctxsel::pick(c, o.model.as_deref(), o.ctx, o.task.is_none())?;
     let workspace = match o.dir {
         Some(d) => d,
         None => std::env::current_dir()?,

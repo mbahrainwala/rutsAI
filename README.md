@@ -242,6 +242,7 @@ installs. Rebuild it whenever the pinned runtime version changes.
 
 ```powershell
 rustai pull Qwen3                 # a model name: rustAI picks the size and format for this PC
+rustai pull Qwen4                 # Qwen4-35B-A3B: GGUF, split across GPU and RAM if needed
 rustai pull Qwen3.8-27B           # a name with a size
 rustai pull <huggingface-repo-id> # an exact repo, e.g. Qwen/Qwen3-8B
 ```
@@ -251,9 +252,13 @@ Hugging Face. `Qwen3` doesn't match Qwen3.5, Qwen3-Coder, Qwen3-VL or other peop
 For each size it works out where it would run:
 
 - **On the NVIDIA/AMD GPU, as GGUF**, if it fits (weights + 10% + 1 GB)
+- **Split between the GPU and RAM, as GGUF**, for mixture-of-experts models that only run on
+  llama.cpp (Qwen4), if a ~3-bit quant fits in GPU memory (less 1 GB) plus 65% of RAM. rustAI
+  then pulls the best quant that fits rather than Q4_K_M: on an 8.5 GB RTX 5060 with 34 GB RAM,
+  Qwen4-35B-A3B gets `UD-IQ3_XXS` (28.7 GB) instead of `UD-Q4_K_M` (35.2 GB), and runs at
+  ~32 tok/s. Without an NVIDIA/AMD GPU, Qwen4 isn't offered: OpenVINO can't convert it.
 - **Otherwise on the CPU**, as OpenVINO's pre-converted INT4 when one exists (no conversion), if it
-  fits in 60% of RAM (65% for mixture-of-experts models such as `Qwen3.6-35B-A3B`, whose 19.4 GB
-  INT4 export fits on 32 GB). Bigger sizes aren't offered.
+  fits in 60% of RAM (65% for mixture-of-experts models). Bigger sizes aren't offered.
 
 It recommends the biggest size that fits the GPU, otherwise the biggest overall, and lets you pick
 (Enter takes the recommendation). `--device` limits the choice to one device. The web UI and API
@@ -540,6 +545,7 @@ It picks **Q4_K_M** when available (Q8_0 for small drafts) and checks the card's
 | Model | Result |
 |---|---|
 | Fits in GPU memory (weights + ~10% + 1 GB for the context) | GGUF, runs on the GPU (device `dgpu`) |
+| Too big, mixture-of-experts, `--device dgpu` or a `-GGUF` repo | GGUF split between GPU and RAM, at the best quant that fits both |
 | Too big | The normal OpenVINO pull, on the CPU/iGPU |
 | No GGUF version found | The normal OpenVINO pull |
 
@@ -635,7 +641,38 @@ rustai chat                          # new conversation with the default model a
 rustai chat -m qwen3-8b-int4-cw-ov   # pick a model
 rustai chat -p coder                 # pick a persona
 rustai chat -r 71b55597              # resume a saved conversation (id or prefix from /history)
+rustai chat --ctx 128k               # pick the context window (see below)
 ```
+
+### Context window
+
+When `rustai chat` or interactive `rustai code` loads a model, it offers the context sizes that
+model can use **on this machine**: 8K, 16K, 32K, 64K, 128K, 256K and 512K, but only those up to
+the size the model was trained for *and* that the free GPU memory or RAM holds right now.
+Sizes that won't fit aren't shown, and Enter keeps the automatic size (`*`):
+
+```
+Context window for qwen4-35b-a3b-gguf (bigger holds more, but uses more memory):
+   1. 8K
+   2. 16K
+   3. 32K
+  *4. 64K
+   5. 128K
+   6. 256K
+Pick one [Enter = 64K]:
+```
+
+- **`--ctx <size>`** on `chat`, `ask`, `code` and `serve` (also `rai chat`, `rai ask`, `rai code`)
+  skips the menu. Sizes: `8k` … `512k`, or a number of tokens.
+- **A size that isn't possible** falls back to the next lower one, with a note, e.g.
+  `note: qwen4-35b-a3b-gguf: a 512K context window isn't available here (up to 256K); using 256K`.
+- **`/ctx`** in a chat shows the current size and what's available; `/ctx 32k` changes it (a
+  loaded llama.cpp model restarts with it on the next message).
+- **Other machines:** the sizes are worked out where the model runs. Through `rai`, the server
+  reports what its own hardware supports (`GET`/`PUT /api/models/{id}/context`).
+- **Free memory counts:** a game or another app holding GPU memory shrinks the list. With a game
+  using 6 of 8 GB on the RTX 5060, Qwen4 was limited to 8K.
+- **NPU:** its prompt window is compiled into the model (`npu.max_prompt_len`), so there's no menu.
 
 The **first time** you load a model, the NPU compiles it, which takes about 1 minute for small
 models and several minutes for 8B ones. The compiled result is cached, so later loads take seconds.
@@ -735,6 +772,7 @@ objects, ending in `data: [DONE]`. The last chunk carries `usage`.
 - `stop` (string or array)
 - `seed`
 - `frequency_penalty` (mapped to a repetition penalty)
+- `reasoning_effort`: `"none"` answers without the model's reasoning step (faster on thinking models)
 
 The API is stateless: it doesn't save conversations and doesn't apply a persona. Send your own
 system message.
@@ -774,6 +812,8 @@ The bundled UI uses these routes. You can script against them too.
 | `GET /api/personas` | List personas |
 | `PUT /api/personas/{name}` `{system_prompt}` | Create or update a persona |
 | `DELETE /api/personas/{name}` | Delete a persona |
+| `GET /api/models/{id}/context` | Context sizes the model can use on this server: `{options, current, default, max}` |
+| `PUT /api/models/{id}/context` `{size}` | Use a context size (`65536` or `"64k"`); falls back to the next lower supported one. Returns `{context_window, note}` |
 
 ### 5.4 Remote access and API keys
 
@@ -810,6 +850,29 @@ By default the server listens on `127.0.0.1` only. To use it from other machines
   or WireGuard) or behind a TLS reverse proxy (such as Caddy or nginx). `rai` accepts `https://` URLs.
 
 ---
+
+### 5.5 Claude Code and other MCP clients
+
+`rustai mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout.
+It gives Claude Code (or any MCP client) a `local_llm` tool, so it can hand light tasks to a local
+model instead of spending API tokens on them:
+
+```powershell
+claude mcp add --scope user rustai-local -- C:\rustAi\rustai.exe mcp --model qwen4-35b-a3b-gguf
+```
+
+- **Files stay local:** the tool takes file *paths*. rustAI reads them and sends them to the local
+  model, so only the answer goes back into Claude's context. It reads text files, PDFs (OCR for
+  scanned pages), Word/PowerPoint/RTF, spreadsheets and images (OCR) with rustAI's own document
+  tools, up to ~180,000 characters per call. Files Claude names may be read wherever they are,
+  but the secrets filter (`.env`, keys and similar) still applies.
+- **One model for every client:** it forwards to `rustai serve` on the configured port, and starts
+  one in the background if none answers (log: `<data>\logs\serve-mcp.log`). The server keeps
+  the model loaded until you stop it.
+- **No thinking by default:** calls send `reasoning_effort: "none"`. Pass `think: true` for harder
+  problems. The OpenAI API accepts `reasoning_effort: "none"` from any client.
+- **Use a copy that isn't rebuilt:** the client keeps `rustai mcp` running, which locks the exe,
+  so don't point it at `target\release` of a checkout you build in.
 
 ## 5b. The `rai` client (local or remote)
 

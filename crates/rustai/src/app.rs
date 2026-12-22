@@ -43,7 +43,22 @@ pub struct App {
     api: Arc<openvino_genai_sys::Api>,
     opts: EngineOptions,
     /// Automatic context windows already worked out, by model (see [`App::context_window`]).
-    windows: Arc<std::sync::Mutex<std::collections::HashMap<String, usize>>>,
+    windows: Arc<std::sync::Mutex<std::collections::HashMap<String, WindowLimits>>>,
+    /// Context windows chosen per model id (from `--ctx`, the load menu or an API request).
+    chosen: Arc<std::sync::Mutex<std::collections::HashMap<String, usize>>>,
+    /// The window `--ctx` asked for, applied to each model as it is first used.
+    requested_ctx: Arc<std::sync::Mutex<Option<usize>>>,
+}
+
+pub use ::agent::ctx::{context_options, fmt_ctx, parse_ctx, resolve_ctx};
+
+/// How large `model`'s context window can be on this machine, and what it gets by default.
+#[derive(Clone, Copy, Debug)]
+pub struct WindowLimits {
+    /// The largest window the model was trained for and this machine's memory holds.
+    pub max: usize,
+    /// The window it gets when nobody chooses: `max`, except where config caps it.
+    pub default: usize,
 }
 
 /// Added to every persona's system prompt.
@@ -97,6 +112,8 @@ impl App {
             api,
             opts,
             windows: Default::default(),
+            chosen: Default::default(),
+            requested_ctx: Default::default(),
         })
     }
 
@@ -474,36 +491,89 @@ impl App {
             .max(1024)
     }
 
-    /// Tokens `model` can hold in all (prompt and reply; the prompt alone on the NPU). A setting
-    /// of 0 (the default) means as many as the model was trained for and this machine's memory
-    /// holds; see [`models::context`].
+    /// Tokens `model` can hold in all (prompt and reply; the prompt alone on the NPU): the size
+    /// chosen for it (`--ctx`, the load menu, an API request), else the config setting, else as
+    /// many as the model was trained for and this machine's memory holds; see
+    /// [`models::context`].
     pub fn context_window(&self, model: &ModelEntry) -> usize {
-        let reply = self.config.generation.max_new_tokens as usize;
-        let set = match model.device {
-            Device::Npu => return self.config.npu.max_prompt_len as usize,
-            Device::Cpu | Device::Igpu => self.config.cpu_igpu.max_prompt_len as usize,
-            Device::Dgpu => self.config.gpu.ctx_size as usize,
-        };
-        if set > 0 {
-            // A configured value is the history budget; the reply comes on top.
-            return set + reply;
+        if model.device == Device::Npu {
+            return self.config.npu.max_prompt_len as usize;
         }
+        if let Some(&w) = self.chosen.lock().unwrap().get(&model.id) {
+            return w;
+        }
+        let requested = *self.requested_ctx.lock().unwrap();
+        if let Some(r) = requested {
+            let (w, note) = self.choose_context(model, r);
+            if let Some(n) = note {
+                eprintln!("{}: {n}", model.id);
+            }
+            return w;
+        }
+        self.window_limits(model).default
+    }
+
+    /// The largest and the default context window of `model` on this machine (cached).
+    pub fn window_limits(&self, model: &ModelEntry) -> WindowLimits {
+        let reply = self.config.generation.max_new_tokens as usize;
         let key = format!(
             "{}|{}|{}",
             model.id,
             model.device.as_str(),
             model.size_bytes
         );
-        if let Some(w) = self.windows.lock().unwrap().get(&key) {
-            return *w;
+        if let Some(l) = self.windows.lock().unwrap().get(&key) {
+            return *l;
         }
-        let w = self.auto_window(model);
-        tracing::info!(model = %model.id, window = w, "context window");
-        self.windows.lock().unwrap().insert(key, w);
-        w
+        let mut l = self.auto_window(model);
+        // A configured value is the history budget; the reply comes on top.
+        let set = match model.device {
+            Device::Npu => self.config.npu.max_prompt_len as usize,
+            Device::Cpu | Device::Igpu => self.config.cpu_igpu.max_prompt_len as usize,
+            Device::Dgpu => self.config.gpu.ctx_size as usize,
+        };
+        if set > 0 {
+            l.default = set + reply;
+        }
+        tracing::info!(model = %model.id, max = l.max, default = l.default, "context window");
+        self.windows.lock().unwrap().insert(key, l);
+        l
     }
 
-    fn auto_window(&self, model: &ModelEntry) -> usize {
+    /// The context sizes (8K–512K) `model` can use on this machine; empty on the NPU, whose
+    /// prompt window is compiled in (`npu.max_prompt_len`).
+    pub fn context_options(&self, model: &ModelEntry) -> Vec<usize> {
+        if model.device == Device::Npu {
+            return Vec::new();
+        }
+        context_options(self.window_limits(model).max)
+    }
+
+    /// Use a `requested` context window for `model` from now on: that size if this machine
+    /// supports it, else the next lower one (the note says which). A loaded llama.cpp model
+    /// restarts with the new size on its next request.
+    pub fn choose_context(&self, model: &ModelEntry, requested: usize) -> (usize, Option<String>) {
+        if model.device == Device::Npu {
+            let w = self.config.npu.max_prompt_len as usize;
+            return (
+                w,
+                Some(format!(
+                    "the NPU's prompt window is fixed at {} (npu.max_prompt_len in config.toml)",
+                    fmt_ctx(w)
+                )),
+            );
+        }
+        let (w, note) = resolve_ctx(requested, &self.context_options(model));
+        self.chosen.lock().unwrap().insert(model.id.clone(), w);
+        (w, note)
+    }
+
+    /// The window `--ctx` asked for, for every model this process loads.
+    pub fn set_requested_ctx(&self, requested: Option<usize>) {
+        *self.requested_ctx.lock().unwrap() = requested;
+    }
+
+    fn auto_window(&self, model: &ModelEntry) -> WindowLimits {
         use models::context;
         let mut shape = context::shape(model);
         let gguf = model.format == models::registry::ModelFormat::Gguf;
@@ -547,11 +617,12 @@ impl App {
                             models::total_ram(),
                             model.size_bytes.saturating_sub(on_gpu) + draft_bytes,
                         );
-                        let w = context::fit(shape, mem);
-                        return match self.config.gpu.offload_ctx_max as usize {
-                            0 => w,
-                            cap => w.min(cap.max(1024)),
+                        let max = context::fit(shape, mem);
+                        let default = match self.config.gpu.offload_ctx_max as usize {
+                            0 => max,
+                            cap => max.min(cap.max(1024)),
                         };
+                        return WindowLimits { max, default };
                     }
                 },
                 None => ram(),
@@ -559,7 +630,8 @@ impl App {
         } else {
             ram()
         };
-        context::fit(shape, memory)
+        let max = context::fit(shape, memory);
+        WindowLimits { max, default: max }
     }
 
     /// Built-in tools for a request with `scope`'s permissions (or off, if disabled in config),

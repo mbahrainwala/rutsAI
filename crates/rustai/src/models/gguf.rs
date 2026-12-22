@@ -92,7 +92,36 @@ fn is_draft_head(file: &str) -> bool {
 }
 
 /// Pick the best quantization in `info` (`draft`: prefer higher precision).
-pub fn pick_files(info: &RepoInfo, draft: bool, want: Option<&str>) -> Option<GgufFiles> {
+/// The files of quantization `quant` among `weights`: its shards in order, or one file when
+/// the same quant appears more than once (e.g. in a subfolder and at the top).
+fn files_of<'a>(weights: &[&'a hub::Sibling], quant: &str) -> Vec<&'a hub::Sibling> {
+    let mut files: Vec<&hub::Sibling> = weights
+        .iter()
+        .copied()
+        .filter(|s| quant_of(&s.rfilename).as_deref() == Some(quant))
+        .collect();
+    files.sort_by(|a, b| a.rfilename.cmp(&b.rfilename));
+    let shard = regex::Regex::new(r"-\d{5}-of-\d{5}\.gguf$").expect("valid regex");
+    if files.len() > 1 && !shard.is_match(&files[0].rfilename) {
+        files.truncate(1);
+    }
+    files
+}
+
+/// Quantizations at about 4–5 bits/weight and below that `pick_files` prefers, in order, when
+/// a size budget applies; past them, the biggest quant that fits wins.
+const BUDGET_PREFERRED: usize = 8;
+
+/// Pick the best quantization in `info` (`draft`: prefer higher precision). `want` asks for
+/// one; otherwise `max_bytes` limits the weights' size: the usual preference among quants that
+/// fit, or, when none of the ~4-bit ones does, the biggest that fits (e.g. UD-IQ3_XXS for a
+/// model meant to run partly in RAM).
+pub fn pick_files(
+    info: &RepoInfo,
+    draft: bool,
+    want: Option<&str>,
+    max_bytes: Option<u64>,
+) -> Option<GgufFiles> {
     let ggufs: Vec<&hub::Sibling> = info
         .siblings
         .iter()
@@ -119,27 +148,40 @@ pub fn pick_files(info: &RepoInfo, draft: bool, want: Option<&str>) -> Option<Gg
                 .clone()
         }
         None => {
+            let bytes =
+                |q: &str| -> u64 { files_of(&weights, q).iter().filter_map(|s| s.size).sum() };
+            let present = |q: &str| {
+                weights
+                    .iter()
+                    .any(|s| quant_of(&s.rfilename).as_deref() == Some(q))
+            };
             let order = if draft { DRAFT_QUANTS } else { MAIN_QUANTS };
-            order
-                .iter()
-                .find(|q| {
-                    weights
+            match max_bytes {
+                None => order.iter().find(|q| present(q))?.to_string(),
+                Some(max) => {
+                    let preferred = order
                         .iter()
-                        .any(|s| quant_of(&s.rfilename).as_deref() == Some(**q))
-                })?
-                .to_string()
+                        .take(if draft { order.len() } else { BUDGET_PREFERRED })
+                        .find(|q| present(q) && bytes(q) <= max);
+                    match preferred {
+                        Some(q) => q.to_string(),
+                        None => {
+                            let mut all: Vec<String> = weights
+                                .iter()
+                                .filter_map(|s| quant_of(&s.rfilename))
+                                .collect();
+                            all.sort();
+                            all.dedup();
+                            all.into_iter()
+                                .filter(|q| bytes(q) <= max)
+                                .max_by_key(|q| bytes(q))?
+                        }
+                    }
+                }
+            }
         }
     };
-    let mut files: Vec<&hub::Sibling> = weights
-        .into_iter()
-        .filter(|s| quant_of(&s.rfilename).as_deref() == Some(quant.as_str()))
-        .collect();
-    files.sort_by(|a, b| a.rfilename.cmp(&b.rfilename));
-    // Several single files of one quant (e.g. in a subfolder and at the top): keep one set.
-    let shard = regex::Regex::new(r"-\d{5}-of-\d{5}\.gguf$").expect("valid regex");
-    if files.len() > 1 && !shard.is_match(&files[0].rfilename) {
-        files.truncate(1);
-    }
+    let files = files_of(&weights, &quant);
     let mmproj = projectors
         .iter()
         .min_by_key(|s| {
@@ -179,14 +221,16 @@ pub fn quants(info: &RepoInfo) -> Vec<String> {
 
 /// A GGUF version of `repo`: the repo itself if it holds GGUF files, else a `<name>-GGUF` repo
 /// from the model's own organization or a well-known publisher. Returns the repo, its listing
-/// and the chosen files. `quant` asks for one quantization instead of the usual preference.
+/// and the chosen files. `quant` asks for one quantization instead of the usual preference;
+/// `max_bytes` limits the size (see [`pick_files`]).
 pub fn find_repo(
     repo: &str,
     draft: bool,
     quant: Option<&str>,
+    max_bytes: Option<u64>,
 ) -> Result<Option<(String, RepoInfo, GgufFiles)>> {
     if let Ok(info) = hub::repo_info(repo)
-        && let Some(files) = pick_files(&info, draft, quant)
+        && let Some(files) = pick_files(&info, draft, quant, max_bytes)
     {
         return Ok(Some((repo.to_string(), info, files)));
     }
@@ -225,7 +269,7 @@ pub fn find_repo(
         let Ok(info) = hub::repo_info(&c) else {
             continue;
         };
-        if let Some(files) = pick_files(&info, draft, quant) {
+        if let Some(files) = pick_files(&info, draft, quant, max_bytes) {
             return Ok(Some((c, info, files)));
         }
     }
@@ -469,16 +513,39 @@ mod tests {
             ("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", 12),
             ("mmproj-F16.gguf", 1),
         ]);
-        let f = pick_files(&i, false, None).unwrap();
+        let f = pick_files(&i, false, None, None).unwrap();
         assert_eq!(f.quant, "UD-Q4_K_M");
         assert_eq!(f.weights.len(), 2);
         assert_eq!(f.bytes, 35);
         assert_eq!(f.mmproj.as_deref(), Some("mmproj-F16.gguf"));
-        let q = pick_files(&i, false, Some("iq3_xxs"));
+        let q = pick_files(&i, false, Some("iq3_xxs"), None);
         assert!(q.is_none());
-        let q = pick_files(&i, false, Some("q4_k_m")).unwrap();
+        let q = pick_files(&i, false, Some("q4_k_m"), None).unwrap();
         assert_eq!(q.quant, "UD-Q4_K_M");
         assert_eq!(quants(&i), ["UD-Q4_K_M"]);
+    }
+
+    #[test]
+    fn budget_picks_biggest_quant_that_fits() {
+        let i = info(&[
+            ("UD-Q4_K_M/M-UD-Q4_K_M-00001-of-00002.gguf", 24),
+            ("UD-Q4_K_M/M-UD-Q4_K_M-00002-of-00002.gguf", 11),
+            ("UD-IQ3_XXS/M-UD-IQ3_XXS-00001-of-00002.gguf", 20),
+            ("UD-IQ3_XXS/M-UD-IQ3_XXS-00002-of-00002.gguf", 9),
+            ("UD-IQ2_M/M-UD-IQ2_M-00001-of-00002.gguf", 18),
+            ("UD-IQ2_M/M-UD-IQ2_M-00002-of-00002.gguf", 9),
+            ("Q8_0/M-Q8_0-00001-of-00002.gguf", 40),
+            ("Q8_0/M-Q8_0-00002-of-00002.gguf", 20),
+        ]);
+        let pick = |max| pick_files(&i, false, None, Some(max)).map(|f| f.quant);
+        assert_eq!(pick(100).as_deref(), Some("UD-Q4_K_M"));
+        assert_eq!(pick(30).as_deref(), Some("UD-IQ3_XXS"));
+        assert_eq!(pick(28).as_deref(), Some("UD-IQ2_M"));
+        assert_eq!(pick(10), None);
+        assert_eq!(
+            pick_files(&i, false, None, None).unwrap().quant,
+            "UD-Q4_K_M"
+        );
     }
 
     #[test]
@@ -510,11 +577,11 @@ mod tests {
             ("mmproj-F16.gguf", 1),
             ("mmproj-BF16.gguf", 1),
         ]);
-        let f = pick_files(&i, false, None).unwrap();
+        let f = pick_files(&i, false, None, None).unwrap();
         assert_eq!(f.weights, ["Qwen3-14B-Q4_K_M.gguf"]);
         assert_eq!(f.mmproj.as_deref(), Some("mmproj-F16.gguf"));
         assert_eq!(
-            pick_files(&i, true, None).unwrap().weights,
+            pick_files(&i, true, None, None).unwrap().weights,
             ["Qwen3-14B-Q8_0.gguf"]
         );
 
@@ -522,10 +589,10 @@ mod tests {
             ("Q4_K_M/Big-Q4_K_M-00002-of-00002.gguf", 5),
             ("Q4_K_M/Big-Q4_K_M-00001-of-00002.gguf", 5),
         ]);
-        let f = pick_files(&s, false, None).unwrap();
+        let f = pick_files(&s, false, None, None).unwrap();
         assert_eq!(f.weights[0], "Q4_K_M/Big-Q4_K_M-00001-of-00002.gguf");
         assert_eq!(f.bytes, 10);
-        assert!(pick_files(&info(&[("README.md", 1)]), false, None).is_none());
+        assert!(pick_files(&info(&[("README.md", 1)]), false, None, None).is_none());
     }
 
     #[test]

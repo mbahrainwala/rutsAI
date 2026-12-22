@@ -349,7 +349,8 @@ fn try_pull_gguf(
         "Looking for a GGUF version of {repo} for {} ({})…",
         gpu.device.name, gpu.backend
     ));
-    let Some((grepo, _info, files)) = gguf::find_repo(repo, false, opts.quant.as_deref())? else {
+    let Some((grepo, info, files)) = gguf::find_repo(repo, false, opts.quant.as_deref(), None)?
+    else {
         if let Some(q) = &opts.quant {
             let have = hub::repo_info(repo)
                 .map(|i| gguf::quants(&i).join(", "))
@@ -370,11 +371,43 @@ fn try_pull_gguf(
         return Ok(None);
     };
     let gb = |b: u64| b as f64 / 1e9;
+    // A mixture-of-experts model too big for the GPU runs well split between GPU and RAM, at
+    // the best quant that fits both (e.g. UD-IQ3_XXS of Qwen4-35B-A3B on 8.5 GB + 34 GB).
+    let budget = agent::recommend::offload_budget(total_ram(), gpu.device.total_bytes);
+    let moe = agent::recommend::is_moe_name(&grepo);
+    let mut files = files;
+    if opts.quant.is_none()
+        && moe
+        && opts.device != Some(Device::Cpu)
+        && gguf_gpu_bytes(files.bytes) > gpu.device.total_bytes
+        && files.bytes > budget
+        && let Some(smaller) = gguf::pick_files(&info, false, None, Some(budget))
+    {
+        p.say(&format!(
+            "  {} ({:.1} GB) is more than this GPU and RAM hold; using {} ({:.1} GB) instead",
+            files.quant,
+            gb(files.bytes),
+            smaller.quant,
+            gb(smaller.bytes)
+        ));
+        files = smaller;
+    }
+    let split = moe && files.bytes <= budget && (explicit || is_gguf_repo);
     let need = gguf_gpu_bytes(files.bytes);
     let fits = need <= gpu.device.total_bytes;
     let device = match opts.device {
         Some(Device::Cpu) => Device::Cpu,
         _ if fits => Device::Dgpu,
+        _ if split => {
+            p.say(&format!(
+                "  ~{:.1} GB is more than the {:.1} GB on {}: it's a mixture-of-experts model, so \
+                 llama.cpp runs it split between the GPU and RAM",
+                gb(need),
+                gb(gpu.device.total_bytes),
+                gpu.device.name
+            ));
+            Device::Dgpu
+        }
         _ if explicit && opts.force => {
             p.say(&format!(
                 "! ~{:.1} GB doesn't fit in {:.1} GB of GPU memory; llama.cpp will keep part of it on the CPU (--force)",
@@ -390,6 +423,15 @@ fn try_pull_gguf(
             gb(need),
             gpu.device.name,
             gb(gpu.device.total_bytes)
+        ),
+        // Weights that don't fit in RAM either would be paged from disk for every token.
+        _ if is_gguf_repo && files.bytes > budget && !opts.force => bail!(
+            "{grepo} ({}, {:.1} GB) is more than this machine holds: ~{:.1} GB of GPU memory and \
+             RAM together. Pick a smaller quant with --quant (`rustai pull {grepo} --quant IQ2_M`, \
+             for example) or use --force to try anyway",
+            files.quant,
+            gb(files.bytes),
+            gb(budget)
         ),
         _ if is_gguf_repo => Device::Cpu,
         _ => {
@@ -414,7 +456,7 @@ fn try_pull_gguf(
         },
         gpu.backend
     ));
-    if !grepo.eq_ignore_ascii_case(repo) {
+    if !grepo.eq_ignore_ascii_case(repo) && !agent::recommend::is_gguf_only(repo) {
         p.say(&format!(
             "  (the GGUF version, instead of {repo}; add --device cpu or --device igpu to pull {repo} for OpenVINO)"
         ));

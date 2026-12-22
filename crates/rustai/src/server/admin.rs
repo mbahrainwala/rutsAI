@@ -26,6 +26,10 @@ pub fn routes() -> Router<App> {
         .route("/api/models/default", put(set_default))
         .route("/api/models/{id}", delete(remove))
         .route("/api/models/{id}/device", put(set_device))
+        .route(
+            "/api/models/{id}/context",
+            get(get_context).put(set_context),
+        )
 }
 
 async fn status(State(app): State<App>) -> Result<Json<Value>, ApiError> {
@@ -176,6 +180,57 @@ async fn set_device(
     Ok(Json(
         json!({"id": m.id, "device": m.device, "notes": notes}),
     ))
+}
+
+/// The context sizes `id` can use on this server's hardware, and the one it uses now.
+async fn get_context(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let m = app
+        .model(Some(&id))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
+    let res = tokio::task::spawn_blocking(move || {
+        let limits = app.window_limits(&m);
+        json!({
+            "id": m.id,
+            "options": app.context_options(&m),
+            "current": app.context_window(&m),
+            "default": limits.default,
+            "max": limits.max,
+        })
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e))?;
+    Ok(Json(res))
+}
+
+#[derive(Deserialize)]
+struct ContextBody {
+    /// Tokens, or a size such as "64k".
+    size: Value,
+}
+
+/// Use a context size for `id`: the one asked for, or the next lower one this server's hardware
+/// supports (`note` says so). A loaded model restarts with it on its next request.
+async fn set_context(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(b): Json<ContextBody>,
+) -> Result<Json<Value>, ApiError> {
+    let requested = match &b.size {
+        Value::Number(n) => n.as_u64().map(|n| n as usize).filter(|n| *n > 0),
+        Value::String(s) => crate::app::parse_ctx(s).ok(),
+        _ => None,
+    }
+    .ok_or_else(|| ApiError::bad_request("size must be a token count or a size such as \"64k\""))?;
+    let m = app
+        .model(Some(&id))
+        .map_err(|e| ApiError::not_found(e.to_string()))?;
+    let (w, note) = tokio::task::spawn_blocking(move || app.choose_context(&m, requested))
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
+    Ok(Json(json!({"id": id, "context_window": w, "note": note})))
 }
 
 #[derive(Deserialize)]

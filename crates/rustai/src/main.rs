@@ -5,12 +5,14 @@ mod chat;
 mod child_guard;
 mod code;
 mod config;
+mod ctxpick;
 mod device;
 mod drivers;
 mod engine;
 mod gpu;
 mod images;
 mod llama;
+mod mcp;
 mod models;
 mod paths;
 mod runtime;
@@ -133,6 +135,10 @@ enum Cmd {
         /// Don't let the model call built-in tools
         #[arg(long)]
         no_tools: bool,
+        /// Context window: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of tokens). A size
+        /// this machine can't hold falls back to the next lower one.
+        #[arg(long, value_parser = app::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// Coding agent in this folder (Claude Code-style): reads, edits, runs commands, tracks todos
     Code {
@@ -150,6 +156,10 @@ enum Cmd {
         /// Most model turns per task
         #[arg(long, default_value_t = 40)]
         max_steps: usize,
+        /// Context window: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of tokens). A size
+        /// this machine can't hold falls back to the next lower one.
+        #[arg(long, value_parser = app::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// One-shot question (not saved)
     Ask {
@@ -164,6 +174,10 @@ enum Cmd {
         /// Don't let the model call built-in tools
         #[arg(long)]
         no_tools: bool,
+        /// Context window: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of tokens). A size
+        /// this machine can't hold falls back to the next lower one.
+        #[arg(long, value_parser = app::parse_ctx)]
+        ctx: Option<usize>,
     },
     /// Run the OpenAI-compatible API and web UI
     Serve {
@@ -171,6 +185,17 @@ enum Cmd {
         host: Option<String>,
         #[arg(long)]
         port: Option<u16>,
+        /// Context window: 8k, 16k, 32k, 64k, 128k, 256k or 512k (or a number of tokens). Applies to
+        /// every model; a size a model can't use here falls back to the next lower one.
+        #[arg(long, value_parser = app::parse_ctx)]
+        ctx: Option<usize>,
+    },
+    /// MCP server on stdin/stdout, so Claude Code and other MCP clients can hand light tasks
+    /// to a local model (forwards to `rustai serve`, starting it if needed)
+    Mcp {
+        /// Model to use (default: the server's default model)
+        #[arg(short, long)]
+        model: Option<String>,
     },
     /// Show the server API key, creating one if needed (--rotate replaces it)
     ApiKey {
@@ -468,9 +493,11 @@ fn main() -> Result<()> {
             persona,
             image,
             no_tools,
+            ctx,
         } => {
             let app = App::start(paths, config)?;
             let model = app.model(model.as_deref())?;
+            ctxpick::pick(&app, &model, ctx, false)?;
             let persona = persona.unwrap_or_else(|| app.config.default_persona.clone());
             let system = app.persona_prompt(&persona)?;
             let history = vec![ChatMessage::new("user", prompt.join(" "))];
@@ -504,10 +531,12 @@ fn main() -> Result<()> {
             persona,
             resume,
             no_tools,
+            ctx,
         } => {
             let app = App::start(paths, config)?;
             app.fetch_missing_drafts();
-            repl(&app, model, persona, resume, !no_tools)
+            app.set_requested_ctx(ctx);
+            repl(&app, model, persona, resume, !no_tools, ctx)
         }
         Cmd::Code {
             prompt,
@@ -515,15 +544,18 @@ fn main() -> Result<()> {
             dir,
             yes,
             max_steps,
+            ctx,
         } => {
             let app = App::start(paths, config)?;
             install_ctrlc();
-            code::run(app, model, dir, prompt, yes, max_steps)
+            code::run(app, model, dir, prompt, yes, max_steps, ctx)
         }
-        Cmd::Serve { host, port } => {
+        Cmd::Mcp { model } => mcp::run(paths, &config, model),
+        Cmd::Serve { host, port, ctx } => {
             let host = host.unwrap_or_else(|| config.server.host.clone());
             let port = port.unwrap_or(config.server.port);
             let app = App::start(paths, config)?;
+            app.set_requested_ctx(ctx);
             app.fetch_missing_drafts();
             tokio::runtime::Runtime::new()?.block_on(server::serve(app, &host, port))
         }
@@ -684,6 +716,11 @@ const COMMANDS: &[Command] = &[
         "[id]",
         "show models or switch this conversation's model",
     ),
+    Command::new(
+        "ctx",
+        "[size]",
+        "show or set the context window (8k … 512k)",
+    ),
     Command::new("regen", "", "regenerate the last answer"),
     Command::new(
         "tools",
@@ -744,6 +781,7 @@ fn repl(
     persona: Option<String>,
     resume: Option<String>,
     mut use_tools: bool,
+    ctx: Option<usize>,
 ) -> Result<()> {
     let mut conv: Conversation = match resume {
         Some(id) => app
@@ -759,6 +797,9 @@ fn repl(
             app.store.create_conversation(&model.id, &persona)?
         }
     };
+    if let Ok(m) = app.model(Some(&conv.model)) {
+        ctxpick::pick(app, &m, ctx, true)?;
+    }
     println!(
         "rustAI · model {} · persona {} · on NPU   (/help for commands)",
         conv.model, conv.persona
@@ -843,7 +884,40 @@ fn repl(
                             .update_conversation(&conv.id, None, Some(&m.id), None)?;
                         conv.model = m.id.clone();
                         println!("Model: {}", m.id);
+                        ctxpick::pick(app, &m, ctx, true)?;
                     }
+                    Err(e) => println!("{e}"),
+                },
+                "ctx" => match app.model(Some(&conv.model)) {
+                    Ok(m) if arg.is_empty() => {
+                        let opts: Vec<String> = app
+                            .context_options(&m)
+                            .into_iter()
+                            .map(app::fmt_ctx)
+                            .collect();
+                        println!(
+                            "Context window: {} (available here: {})",
+                            app::fmt_ctx(app.context_window(&m)),
+                            if opts.is_empty() {
+                                "fixed".into()
+                            } else {
+                                opts.join(", ")
+                            }
+                        );
+                    }
+                    Ok(m) => match app::parse_ctx(arg) {
+                        Ok(r) => {
+                            let (w, note) = app.choose_context(&m, r);
+                            if let Some(n) = note {
+                                println!("{n}");
+                            }
+                            println!(
+                                "Context window: {} (from the next message)",
+                                app::fmt_ctx(w)
+                            );
+                        }
+                        Err(e) => println!("{e}"),
+                    },
                     Err(e) => println!("{e}"),
                 },
                 "regen" => regen = true,

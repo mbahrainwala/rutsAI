@@ -382,7 +382,7 @@ fn find_gguf_draft(
             Some(existing) if existing.format == registry::ModelFormat::Gguf => existing.clone(),
             _ => {
                 drop(reg);
-                let Some((grepo, _, mut files)) = gguf::find_repo(&repo, true, None)? else {
+                let Some((grepo, _, mut files)) = gguf::find_repo(&repo, true, None, None)? else {
                     continue;
                 };
                 // A draft only proposes text tokens: skip the vision projector of
