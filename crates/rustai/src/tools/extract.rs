@@ -890,6 +890,23 @@ fn report(
                 items.join("; ")
             ));
         }
+        // Spelled out for the plan's owner too: models asked about the owner's return count
+        // a spouse's contribution there unless told plainly.
+        let mut into: BTreeMap<(String, String), f64> = BTreeMap::new();
+        for ((_, d), person) in docs.iter().zip(&who) {
+            if slips::is_retirement(&d.kind) && !d.annuitant.is_empty() {
+                *into
+                    .entry((d.annuitant.clone(), person.clone()))
+                    .or_default() += d.amounts.iter().map(|(_, a)| a).sum::<f64>();
+            }
+        }
+        for ((owner, payer), sum) in &into {
+            s.push_str(&format!(
+                "- Not deductible by {owner}: {} paid into {owner}'s plan by {payer} is {payer}'s \
+                 deduction, not {owner}'s\n",
+                money(*sum)
+            ));
+        }
     }
 
     let problems: Vec<_> = docs
@@ -1168,6 +1185,10 @@ mod tests {
         );
         assert!(r.contains("- John Smith, for 2025: 20,300.00"), "{r}");
         assert!(r.contains("spousal: into SMITH, JANE's plan"), "{r}");
+        assert!(
+            r.contains("- Not deductible by SMITH, JANE: 300.00 paid into"),
+            "{r}"
+        );
     }
 
     #[test]

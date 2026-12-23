@@ -74,20 +74,35 @@ looks wrong, and use the corrected figure. Write no files unless asked. List eve
 with the document it came from. Give each amount to the person named on its document, never to \
 both spouses, and count a shared item (a rental property, a household receipt) once, split as the \
 documents say. Never invent or estimate a figure that should be in a document: say it is missing. \
-Do every sum with calculate or batch_calculate.\n\
+Do every sum with calculate or batch_calculate. To check a prepared return (a long text or PDF), \
+find each line with search_files on that file (path set to the file, e.g. query \"12000\") instead \
+of reading it page by page. In a return converted to text, a row of line numbers is often followed \
+by a row of their amounts in the same order, and cents follow a space (\"12,345 67\" is 12,345.67); \
+the schedule sentence \"Enter this amount on line …\" next to a figure confirms which line it is.\n\
 Rules that are easy to get wrong: a retirement plan contribution is deducted by the contributor \
 (who paid), also when it goes into a spouse's plan, never by the plan's owner. Convert amounts in \
-another currency to the home currency before adding them, and say at what rate. An issuer's \
-summary that repeats a slip's figures is not a second slip. Canada: RRSP contributions made from \
+another currency to the home currency before adding them, and say at what rate. A return \
+shows such a slip's amounts already converted: divide the return's figure by the slip's to get \
+the rate it used (e.g. 13,980.00 ÷ 10,000.00 = 1.3980) and check that rate before calling the \
+figure wrong. An issuer's \
+summary that repeats a slip's figures is not a second slip. Co-owners each report their share of \
+a jointly owned rental, so it rightly appears on both returns. A gift to a person or a \
+crowdfunding campaign is not a charitable donation, whatever the receipt says, and a political \
+contribution has its own credit, not the donation credit. Canada: RRSP contributions made from \
 March to December and in the first 60 days of the next year are deductible for the year, up to \
 the limit on the notice of assessment (a pension adjustment in T4 box 52 lowers next year's \
-limit); eligible dividends are taxed at the actual amount × 1.38 and other dividends × 1.15; a \
+limit); eligible dividends are taxed at the actual amount × 1.38 and other dividends × 1.15, and line \
+12000 takes the taxable (grossed-up) amount; T3 box 25 is foreign non-business income (line \
+12100, with interest) and box 34 the foreign tax paid on it (a foreign tax credit), and an \
+investment firm's T3 summary for the same fund repeats the T3 slip, so count it once; a \
 T2200 that requires a work space at home allows home office expenses on form T777 (amounts the \
 employer reimbursed, its question 10, are not deductible); donations \
 can be pooled on one spouse's return. US: traditional IRA contributions made by the filing \
 deadline in April can count for the year before (Form 5498 shows the year); when the filer is \
-covered by a workplace plan and income is in the phase-out range, the reduction is figured on \
-the year's contribution limit, not on the amount contributed; qualified dividends \
+covered by a workplace plan and income is in the phase-out range, the deductible amount is the \
+year's limit minus limit × (MAGI − range start) ÷ range width, rounded up to $10, and at most \
+what was contributed (2025: limit $7,000, single range $79,000–$89,000: MAGI $84,000 gives \
+$3,500); qualified dividends \
 (1099-DIV box 1b) are part of box 1a, not extra. UK: pension contributions under relief at \
 source get basic-rate relief automatically, so only a higher-rate taxpayer claims more. For other \
 countries, say which rules you are unsure of rather than guessing.\n\

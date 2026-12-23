@@ -8,17 +8,18 @@ use image::DynamicImage;
 /// The words are laid out by where they are on the page, like `pdftotext -layout`, so a form's
 /// box number stays on the line of its amount and columns stay apart.
 pub fn recognize(img: &DynamicImage) -> Result<String> {
-    let img = prepare(img);
-    let words = platform(&img)?;
+    let small = prepare(img);
+    let words = with_boxes(img, &small, platform(&small)?);
+    let img = small;
     Ok(layout(&words, img.width() as f32))
 }
 
 /// The words in an image with their boxes, scaled so the image is `width` units wide (e.g. the
 /// page's width in PDF points, to merge them with the page's text layer).
 pub(super) fn words(img: &DynamicImage, width: f32) -> Result<Vec<Word>> {
-    let img = prepare(img);
-    let k = width / img.width().max(1) as f32;
-    Ok(platform(&img)?
+    let small = prepare(img);
+    let k = width / small.width().max(1) as f32;
+    Ok(with_boxes(img, &small, platform(&small)?)
         .into_iter()
         .map(|w| Word {
             x: w.x * k,
@@ -53,6 +54,96 @@ pub(super) struct Word {
     pub w: f32,
     pub h: f32,
     pub text: String,
+}
+
+/// Most form boxes read a second time on one page.
+const MAX_REREADS: usize = 40;
+
+/// A form's box number ("27") with nothing read to its right: a short value printed small in
+/// a drawn box (a currency code, a code letter) that the page-wide pass missed. Each such area is
+/// cropped, enlarged and read again, and what it finds is added.
+///
+/// `words` were read from `small` (the image as prepared for the engine); the crops are taken
+/// from `full`, the image before it was scaled, which is sharper when it was scaled down.
+fn with_boxes(full: &DynamicImage, small: &DynamicImage, words: Vec<Word>) -> Vec<Word> {
+    let spots = box_spots(&words, small.width() as f32, small.height() as f32);
+    // Full-image pixels per prepared-image pixel.
+    let s = full.width() as f32 / small.width().max(1) as f32;
+    let mut extra = Vec::new();
+    for (x, y, w, h) in spots.into_iter().take(MAX_REREADS) {
+        let (x0, y0) = ((x * s) as u32, (y * s) as u32);
+        let cw = ((w * s) as u32).min(full.width().saturating_sub(x0));
+        let ch = ((h * s) as u32).min(full.height().saturating_sub(y0));
+        if cw < 8 || ch < 8 {
+            continue;
+        }
+        // Enlarged to three times the prepared image's size, as small print reads best.
+        let (bw, bh) = ((w * 3.0) as u32, (h * 3.0) as u32);
+        let crop = full.crop_imm(x0, y0, cw, ch);
+        let big = crop.resize_exact(bw, bh, image::imageops::FilterType::CatmullRom);
+        let Ok(found) = platform(&big) else { continue };
+        extra.extend(
+            found
+                .into_iter()
+                .filter(|f| f.text.chars().filter(|c| c.is_alphanumeric()).count() >= 2)
+                .map(|f| {
+                    let (fy, fh) = (y + f.y / 3.0, f.h / 3.0);
+                    // The crop is centred on the box number's row; a value printed a little
+                    // lower in its box joins that row, so it is laid out beside the number.
+                    let row = y + h / 2.0;
+                    let fy = if (fy + fh / 2.0 - row).abs() <= h / 3.0 {
+                        row - fh / 2.0
+                    } else {
+                        fy
+                    };
+                    Word {
+                        x: x + f.x / 3.0,
+                        y: fy,
+                        w: f.w / 3.0,
+                        h: fh,
+                        text: f.text,
+                    }
+                })
+                // Only what the first pass left blank: a word read again (perhaps differently)
+                // must not sit beside the first reading.
+                .filter(|f| !words.iter().any(|b| overlaps(f, b))),
+        );
+    }
+    merge(words, extra)
+}
+
+fn overlaps(a: &Word, b: &Word) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Areas to read again: right of each 1–2 digit word with an empty stretch after it on its row,
+/// as (x, y, width, height) inside a `width` × `height` image.
+fn box_spots(words: &[Word], width: f32, height: f32) -> Vec<(f32, f32, f32, f32)> {
+    let mut out = Vec::new();
+    for b in words {
+        let t = b.text.trim();
+        if t.is_empty() || t.len() > 2 || !t.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let (cy, end) = (b.y + b.h / 2.0, b.x + b.w);
+        let next = words
+            .iter()
+            .filter(|o| o.x >= end && (o.y + o.h / 2.0 - cy).abs() <= b.h * 0.6)
+            .map(|o| o.x - end)
+            .fold(f32::INFINITY, f32::min);
+        let span = b.w * 12.0;
+        if next < b.w * 4.0 {
+            continue; // something was read right next to it
+        }
+        let x = b.x;
+        let y = (b.y - b.h).max(0.0);
+        // A fixed span, not up to the next word: the engine reads a crop with some of the
+        // form around the value, and words read twice are dropped when merged.
+        let w = span.min(width - x);
+        let h = (b.h * 3.0).min(height - y);
+        out.push((x, y, w, h));
+    }
+    out
 }
 
 /// Most columns a laid-out line gets: wider pages are scaled down to it.
@@ -276,6 +367,24 @@ mod tests {
             h: 20.0,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn box_numbers_with_room_are_read_again() {
+        // "27" with an empty stretch before "28": read again, up to "28". "13" has its
+        // amount right next to it, and "Box" isn't a number.
+        let words = vec![
+            w(100.0, 500.0, "27"),
+            w(300.0, 500.0, "28"),
+            w(100.0, 100.0, "13"),
+            w(125.0, 100.0, "45.10"),
+            w(400.0, 100.0, "Box"),
+        ];
+        let spots = box_spots(&words, 1000.0, 1000.0);
+        assert_eq!(spots.len(), 2, "{spots:?}"); // 27, and 28 at the row's end
+        let (x, y, wd, h) = spots[0];
+        assert_eq!((x, y, h), (100.0, 480.0, 60.0));
+        assert_eq!(wd, 240.0, "twelve times the number's width");
     }
 
     #[test]

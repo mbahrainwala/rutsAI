@@ -226,7 +226,7 @@ pub fn t5_currency(kind: &str, text: &str) -> Option<String> {
     }
     static RE: OnceLock<Regex> = OnceLock::new();
     let re =
-        RE.get_or_init(|| Regex::new(r"\b27\b[\s|:\]\[]{0,4}([A-Z]{3})\b").expect("valid regex"));
+        RE.get_or_init(|| Regex::new(r"\b27\b[\s|:\]\[]{0,16}([A-Z]{3})\b").expect("valid regex"));
     let c = re.captures(text)?.get(1)?.as_str();
     [
         "USD", "CAD", "EUR", "GBP", "JPY", "CHF", "AUD", "HKD", "INR",
@@ -616,6 +616,11 @@ mod tests {
         let mut interest = amounts(&[("13 Interest", 88.40)]);
         assert_eq!(relabel_dividends("T5", &mut interest), None);
         assert_eq!(t5_currency("T5", "27 USD 28"), Some("USD".into()));
+        // OCR lays a scanned form out by position: wide gaps.
+        assert_eq!(
+            t5_currency("T5", "                27          USD        28"),
+            Some("USD".into())
+        );
         assert_eq!(t5_currency("T5", "Box 27 | CAD"), Some("CAD".into()));
         assert_eq!(t5_currency("T5", "27 ABC"), None);
         assert_eq!(t5_currency("T4", "27 USD"), None);

@@ -230,7 +230,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "read_text_file",
             group: "files",
-            description: "Read a plain-text file (.txt .md .csv .json .log .xml .yaml, source code…) from an allowed folder. Use pdf_to_text / doc_to_text / excel_to_text for binary documents.",
+            description: "Read a plain-text file (.txt .md .csv .json .log .xml .yaml, source code…) from an allowed folder; PDFs, Office documents and images are converted to text as read_file does.",
             keywords: "read text file open contents txt md csv json log code notes",
             params: vec![
                 req("path", Ty::Str, "file path"),
@@ -369,7 +369,11 @@ pub fn tools() -> Vec<Tool> {
                     Ty::Str,
                     "text to find (case-insensitive), or a regex when regex=true",
                 ),
-                opt("path", Ty::Str, "folder (default: the current folder)"),
+                opt(
+                    "path",
+                    Ty::Str,
+                    "folder, or one file to search only that file (default: the current folder)",
+                ),
                 opt(
                     "pattern",
                     Ty::Str,
@@ -384,6 +388,11 @@ pub fn tools() -> Vec<Tool> {
                     "maxResults",
                     Ty::Int,
                     "matching lines to return (default 100)",
+                ),
+                opt(
+                    "context",
+                    Ty::Int,
+                    "lines to show before and after each match (default 2 when path is one file, else 1; max 10)",
                 ),
             ],
             access: Access::ReadFiles,
@@ -671,7 +680,14 @@ fn find_files(ctx: &Ctx, a: &Args) -> Result<String> {
 }
 
 fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
-    let root = folder_arg(ctx, a)?;
+    // A file as the path: search just that file (models do this to find a line in a long one).
+    let target = ctx.readable(&a.str_or("path", "."))?;
+    let (root, only) = if target.is_file() {
+        let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
+        (dir, Some(target))
+    } else {
+        (folder_arg(ctx, a)?, None)
+    };
     let query = a.str("query")?;
     let re = if a.bool_or("regex", false)? {
         regex::RegexBuilder::new(&query)
@@ -686,33 +702,62 @@ fn search_files(ctx: &Ctx, a: &Args) -> Result<String> {
         .opt_str("pattern")
         .filter(|p| !p.trim().is_empty() && p.trim() != "*");
     let max = a.opt_i64("maxResults")?.unwrap_or(100).clamp(1, 1000) as usize;
-    let files = walk(ctx, &root, pat.as_deref().map(str::trim), 12);
+    let single = only.is_some();
+    // Lines of context around each match: a few when searching one file, one otherwise.
+    let context = match a.opt_i64("context")? {
+        Some(n) => n.clamp(0, 10) as usize,
+        None if single => 2,
+        None => 1,
+    };
+    let files = match only {
+        Some(f) => vec![f],
+        None => walk(ctx, &root, pat.as_deref().map(str::trim), 12),
+    };
     let mut hits = Vec::new();
     let mut in_files = 0;
     let mut more = 0;
     for f in &files {
-        let Ok(m) = f.metadata() else { continue };
-        if m.len() > 5 * 1024 * 1024 || reader_for(f).is_some() {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(f) else {
-            continue;
+        let text = if single && reader_for(f).is_some() {
+            // One document named: search its text (a PDF, Word or Excel file).
+            read_any(ctx, f, 200_000)?
+        } else {
+            let Ok(m) = f.metadata() else { continue };
+            if m.len() > 5 * 1024 * 1024 || reader_for(f).is_some() {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(f) else {
+                continue;
+            };
+            if is_binary(&bytes) {
+                continue;
+            }
+            decode_text(&bytes)
         };
-        if is_binary(&bytes) {
-            continue;
-        }
-        let text = decode_text(&bytes);
         let mut found = false;
-        for (i, line) in text.lines().enumerate() {
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
             if re.is_match(line) {
                 found = true;
                 if hits.len() < max {
-                    hits.push(format!(
-                        "{}:{}: {}",
-                        rel(&root, f),
-                        i + 1,
-                        clip(line.trim(), 200)
-                    ));
+                    let mut hit =
+                        format!("{}:{}: {}", rel(&root, f), i + 1, clip(line.trim(), 200));
+                    // Lines around the match: in a form converted to text the amount is often
+                    // a row or two away from its label or line number.
+                    let (from, to) = (
+                        i.saturating_sub(context),
+                        (i + context).min(lines.len() - 1),
+                    );
+                    for (j, near) in lines.iter().enumerate().take(to + 1).skip(from) {
+                        if j != i && !near.trim().is_empty() {
+                            let mark = if j < i { "before" } else { "after" };
+                            hit.push_str(&format!(
+                                "\n    {}({mark}): {}",
+                                j + 1,
+                                clip(near.trim(), 200)
+                            ));
+                        }
+                    }
+                    hits.push(hit);
                 } else {
                     more += 1;
                 }
@@ -1194,14 +1239,16 @@ fn read_text_file(ctx: &Ctx, a: &Args) -> Result<String> {
             | "exe"
             | "dll"
     ) {
-        let tool = match src.ext.as_str() {
-            "pdf" => "pdf_to_text",
-            "xlsx" | "xls" | "ods" => "excel_to_text",
-            "png" | "jpg" | "jpeg" | "gif" | "webp" => "image_to_text",
-            "zip" | "exe" | "dll" => "nothing (binary file)",
-            _ => "doc_to_text",
-        };
-        bail!("{} is a binary .{} file; use {tool}", src.name, src.ext);
+        if matches!(src.ext.as_str(), "zip" | "exe" | "dll") {
+            bail!(
+                "{} is a binary .{} file that can't be read as text",
+                src.name,
+                src.ext
+            );
+        }
+        // A document: read it as read_file does (converted to text) rather than send the
+        // model off to another tool.
+        return read_file(ctx, a);
     }
     if src.bytes.iter().take(8000).filter(|b| **b == 0).count() > 8
         && !src.bytes.starts_with(&[0xFF, 0xFE])
@@ -1340,6 +1387,37 @@ mod tests {
         )
         .unwrap();
         assert!(re.starts_with("1 matching"), "{re}");
+        // A file as the path searches only that file.
+        let one_file = search_files(
+            &ctx,
+            &Args::of(serde_json::json!({
+                "path": root.join("Main.java").to_string_lossy(), "query": "hello"
+            })),
+        )
+        .unwrap();
+        assert!(
+            one_file.starts_with("1 matching") && one_file.contains("Main.java:1:"),
+            "{one_file}"
+        );
+        // One file searched: the lines around a match come along (a form's amounts row).
+        w(
+            "form.txt",
+            "Total income\n12000\n12100\n12,345 67 45 10\nother\n",
+        );
+        let form = search_files(
+            &ctx,
+            &Args::of(serde_json::json!({
+                "path": root.join("form.txt").to_string_lossy(), "query": "12000"
+            })),
+        )
+        .unwrap();
+        assert!(
+            form.contains("form.txt:2: 12000")
+                && form.contains("1(before): Total income")
+                && form.contains("4(after): 12,345 67 45 10")
+                && !form.contains("other"),
+            "{form}"
+        );
 
         w("pom.xml", "<project/>\n");
         w("sub/mod/pom.xml", "<project/>\n");

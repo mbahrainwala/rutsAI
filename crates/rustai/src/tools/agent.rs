@@ -94,6 +94,62 @@ const TOOL_HINT: &str = "You have tools. When one fits (calculations, unit or da
 /// Calculator-only rounds in a row before the model is asked for its answer.
 const CALC_ROUNDS: usize = 12;
 
+/// Reads of one file in a turn before the model is asked for its answer: paging a long file a
+/// screen at a time instead of searching it can use up every round.
+const READS_PER_FILE: usize = 20;
+
+/// Exact repeats of a reading call in a turn before the model is asked for its answer.
+const REPEATS: usize = 3;
+
+/// Tools that save an office file of the answer: used only when the user asks for one (a model
+/// otherwise saves a report into the user's folder unasked, even when told not to).
+const FILE_MAKERS: &[&str] = &["excel_create", "doc_create"];
+
+/// Whether a request asks for a file to be made: a spreadsheet, a document, something saved.
+fn asks_for_file(request: &str) -> bool {
+    let q = request.to_lowercase();
+    [
+        "spreadsheet",
+        "excel",
+        "xlsx",
+        "workbook",
+        "docx",
+        "word doc",
+        "word file",
+        "a document",
+        "save",
+        "export",
+        "download",
+        "create a file",
+        "make a file",
+        "write a file",
+        "into a file",
+        "to a file",
+        "put it in",
+        "put this in",
+        "put that in",
+        "put the summary in",
+    ]
+    .iter()
+    .any(|w| q.contains(w))
+}
+
+/// Tools that only read: the same call gives the same result, so a repeat is not run again.
+const READ_ONLY: &[&str] = &[
+    "read_file",
+    "read_text_file",
+    "read_files",
+    "search_files",
+    "find_files",
+    "list_directory",
+    "file_info",
+    "pdf_to_text",
+    "doc_to_text",
+    "excel_to_text",
+    "image_to_text",
+    super::extract::NAME,
+];
+
 const ANSWER_NOW: &str = "Stop calling tools now. Write your final answer in words from what you \
 already have, and say what you could not finish or check.";
 
@@ -256,6 +312,7 @@ fn generate_guarded(
                 }
                 if let Some(tr) = tr {
                     tracing::info!(reason = tr.describe(), "loop guard stopped the generation");
+                    tracing::debug!("text before the stop:\n{}", g.tail(1500));
                     stop.store(true, Ordering::Relaxed);
                     if g.in_think() {
                         // Close the reasoning so clients don't show the retry as thinking.
@@ -500,6 +557,9 @@ fn run(
                 active.push(t);
             }
         }
+        if !asks_for_file(&selection_query(&messages)) {
+            active.retain(|t| !FILE_MAKERS.contains(&t.name));
+        }
         if let Some(f) = catalog::get(catalog::FIND_TOOLS) {
             active.push(f);
         }
@@ -517,11 +577,15 @@ fn run(
     let mut calc_streak = 0usize;
     // Asked to answer now without tools (out of rounds, or going round in circles); asked once.
     let mut must_answer = false;
+    // Reading calls made this turn (name and arguments), reads per file, and exact repeats.
+    let mut seen_calls: std::collections::HashSet<String> = Default::default();
+    let mut file_reads: std::collections::HashMap<String, usize> = Default::default();
+    let mut repeats = 0usize;
 
     // One round more than max_rounds: the extra one asks for the answer when the model is
     // still calling tools at the last round.
     for round in 0..=max_rounds + 1 {
-        let tools_json = match &client_tools {
+        let mut tools_json = match &client_tools {
             Some(v) => Some(v.clone()),
             None if round < max_rounds && !must_answer => Some(Arc::new(definitions(&active))),
             None => None, // last round: answer with what you have
@@ -569,9 +633,18 @@ fn run(
                 }
                 Round::Tripped(s, trip, saw_think) => {
                     totals.add(&s);
-                    if retried || cancel.load(Ordering::Relaxed) {
+                    if cancel.load(Ordering::Relaxed) || (retried && must_answer) {
                         let _ = tx.send(Event::Done(totals.stats("stop")));
                         return;
+                    }
+                    if retried {
+                        // Tripped again: one last try, without tools or reasoning.
+                        tracing::info!("loop guard tripped again; asking for the answer");
+                        messages.push(ChatMessage::new("user", ANSWER_NOW));
+                        must_answer = true;
+                        params.no_think = true;
+                        tools_json = None;
+                        continue;
                     }
                     retried = true;
                     retry_after_trip(&mut messages, trip, saw_think, tx);
@@ -660,7 +733,34 @@ fn run(
             // (half a file), so don't run it; tell the model how to fit it in.
             let cut_off =
                 stats.finish_reason == "length" && calls.last().is_some_and(|c| c.id == call.id);
+            let read_only = READ_ONLY.contains(&call.function.name.as_str());
+            let repeat = read_only
+                && !seen_calls.insert(format!("{}{}", call.function.name, call.function.arguments));
+            if read_only
+                && call.function.name != "search_files"
+                && let Some(path) = call.function.arguments.get("path").and_then(Value::as_str)
+            {
+                *file_reads.entry(path.to_lowercase()).or_default() += 1;
+            }
+            repeats += repeat as usize;
             let (ok, output) = match catalog::get(&call.function.name) {
+                Some(t)
+                    if FILE_MAKERS.contains(&t.name)
+                        && !asks_for_file(&selection_query(&messages)) =>
+                {
+                    (
+                        false,
+                        "Error: the user did not ask for a file. Give the answer in your reply; \
+                         you may offer to save it as a file."
+                            .to_string(),
+                    )
+                }
+                Some(_) if repeat => (
+                    false,
+                    "Error: you already made this exact call; its result is earlier in this \
+                     conversation. Use that result, try something different, or answer."
+                        .to_string(),
+                ),
                 Some(_) if cut_off => (
                     false,
                     format!(
@@ -760,6 +860,17 @@ fn run(
             .iter()
             .all(|c| matches!(c.function.name.as_str(), "calculate" | "batch_calculate"));
         calc_streak = if calc_only { calc_streak + 1 } else { 0 };
+        let circling = repeats >= REPEATS || file_reads.values().any(|&n| n >= READS_PER_FILE);
+        if circling && client_tools.is_none() && !must_answer {
+            tracing::info!(
+                round,
+                repeats,
+                "repeated or endless reading; asking for the answer"
+            );
+            messages.push(ChatMessage::new("user", ANSWER_NOW));
+            must_answer = true;
+            continue;
+        }
         if calc_streak >= CALC_ROUNDS && client_tools.is_none() && !must_answer {
             tracing::info!(
                 round,
@@ -790,6 +901,17 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn office_files_only_when_asked() {
+        assert!(asks_for_file("Put the summary in a spreadsheet please"));
+        assert!(asks_for_file("save this as a Word document"));
+        assert!(asks_for_file("export it to Excel"));
+        assert!(!asks_for_file(
+            "Compare his slips with the return. Read 'a.pdf'. Make a table: item, amount."
+        ));
+        assert!(!asks_for_file("List the files in this folder"));
+    }
 
     #[test]
     fn query_uses_previous_message_when_short() {

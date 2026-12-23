@@ -59,6 +59,11 @@ impl LoopGuard {
     }
 
     /// Inside an unfinished `<think>` block.
+    /// The last `n` bytes of what was generated (at a character boundary), for logs.
+    pub fn tail(&self, n: usize) -> &str {
+        &self.text[floor(&self.text, self.text.len().saturating_sub(n))..]
+    }
+
     pub fn in_think(&self) -> bool {
         self.in_think
     }
